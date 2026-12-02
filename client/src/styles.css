@@ -136,6 +136,7 @@ svg.i {
   font-size: 14.5px;
   color: var(--ink2);
   height: 40px;
+  white-space: nowrap;
 }
 
 .addphoto:hover { color: var(--ink); }
@@ -151,6 +152,8 @@ svg.i {
   color: #fff;
   font-weight: 600;
   font-size: 16px;
+  white-space: nowrap;
+  flex: none;
   transition: transform 0.18s var(--ease), background 0.2s;
 }
 
@@ -496,7 +499,7 @@ svg.i {
 
 .btn.primary:hover { background: var(--blue2); }
 
-.btn.sm { height: 36px; padding: 0 16px; font-size: 14px; }
+.btn.sm { height: 36px; padding: 0 16px; font-size: 14px; white-space: nowrap; }
 
 .cta {
   position: relative;
@@ -836,6 +839,30 @@ svg.i {
   .live-side { border-left: 0; border-top: 1px solid var(--line); padding: 28px 20px 64px; }
   .board-q { border-right: 0; border-bottom: 1px solid var(--line); }
   .roster-head, .roster-row, .roster-pane { padding-left: 20px; padding-right: 20px; }
+}
+
+@media (max-width: 640px) {
+  .box textarea { height: 168px; font-size: 17px; }
+  .bar { flex-wrap: wrap; row-gap: 8px; }
+  .send { margin-left: auto; }
+  .pane-h, .job-item { padding-left: 20px; padding-right: 20px; }
+  .acts { flex-wrap: wrap; row-gap: 12px; }
+  .crew-row { flex-wrap: wrap; row-gap: 14px; }
+  .crew-row .a { margin-left: auto; }
+  .roster-head { display: none; }
+  .roster-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 16px;
+    row-gap: 2px;
+    align-items: center;
+    min-height: 68px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+  .roster-row > :nth-child(1) { grid-column: 1; grid-row: 1; }
+  .roster-row > :nth-child(2) { grid-column: 2; grid-row: 1; }
+  .roster-row > :nth-child(3) { grid-column: 1; grid-row: 2; }
+  .roster-row > :nth-child(4) { grid-column: 2; grid-row: 2; text-align: right; }
 }
 
 @media (prefers-reduced-motion: reduce) {
