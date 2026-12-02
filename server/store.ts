@@ -376,6 +376,11 @@ export class Store {
       return { ok: false, code: "conflict", error: "This booking is on hold." };
     }
     if (job.confirmed) return { ok: true, value: job };
+    if (!this.canLock(job) && !this.options.dispatchWebhookUrl) {
+      job.confirmed = true;
+      this.addUpdate(job, "Booking confirmed.");
+      return { ok: true, value: job };
+    }
     const resolved = await this.resolveDispatch(job);
     if (resolved.kind === "conflict") return { ok: false, code: "conflict", error: resolved.error };
     if (resolved.kind === "plan" && !this.assignPlan(job, resolved.plan)) {

@@ -252,7 +252,7 @@ describe("http api", () => {
     const confirmed = await request(app).post(`/api/jobs/${created.body.job.id}/confirm`).send({});
     expect(confirmed.status).toBe(200);
     expect(confirmed.body.job.status).toBe("needs_review");
-    expect(confirmed.body.job.crew).toHaveLength(2);
+    expect(confirmed.body.job.crew).toEqual([]);
 
     const blocked = await request(app)
       .post(`/api/jobs/${created.body.job.id}/dispatch`)
@@ -265,6 +265,7 @@ describe("http api", () => {
     expect(approved.body.needsReview).toBe(1);
     const job = approved.body.jobs.find((item: { id: string }) => item.id === created.body.job.id);
     expect(job.status).toBe("dispatched");
+    expect(job.crew.map((person: { id: string }) => person.id)).toEqual(["priya", "sam"]);
     expect(leak(approved.body, token)).toBe(false);
 
     const locked = await request(app)
@@ -274,6 +275,20 @@ describe("http api", () => {
     expect(locked.status).toBe(200);
     const after = locked.body.jobs.find((item: { id: string }) => item.id === created.body.job.id);
     expect(after.updates.filter((update: { text: string }) => update.text === "Crew dispatched.")).toHaveLength(0);
+  });
+
+  it("keeps a live dispatcher's crew on a booking that still needs review", async () => {
+    const { app } = appFor({ dispatchWebhookUrl: "https://dispatch.test/dispatch-plan" });
+    const created = await request(app).post("/api/inquiries").send({
+      note: "small gathering",
+      homeSize: "large_frat",
+      guestTier: "<25",
+      preferredWindow: "Sunday 10:00 AM",
+    });
+    const confirmed = await request(app).post(`/api/jobs/${created.body.job.id}/confirm`).send({});
+    expect(confirmed.status).toBe(200);
+    expect(confirmed.body.job.status).toBe("needs_review");
+    expect(confirmed.body.job.crew.map((person: { id: string }) => person.id)).toEqual(["priya", "sam"]);
   });
 
   it("backfills Priya when John drops and reset restores Sunday", async () => {
