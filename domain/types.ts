@@ -90,6 +90,13 @@ export type Update = {
 
 export type JobStatus = "quoted" | "needs_review" | "confirmed" | "dispatched" | "held";
 
+export type AutomationStatus = "grok" | "waiting" | "local_fallback" | "not_wired";
+
+export type JobAutomation = {
+  intake: AutomationStatus;
+  dispatch: AutomationStatus;
+};
+
 export type Cleaner = {
   id: RosterId;
   name: string;
@@ -130,6 +137,7 @@ export type Job = {
   routeNote: string[];
   crewNote: string;
   updates: Update[];
+  automation: JobAutomation;
 };
 
 export type DemoState = {

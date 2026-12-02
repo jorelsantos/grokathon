@@ -4,7 +4,8 @@ import request from "supertest";
 import { describe, expect, it } from "vitest";
 
 import { buildDemoState, parseSeed } from "../domain/demo.ts";
-import { createApp } from "../server/app.ts";
+import { createApp, DEFAULT_CALLBACK_WINDOW_MS } from "../server/app.ts";
+import { Store } from "../server/store.ts";
 import { DEFAULT_WEBHOOK_TIMEOUT_MS } from "../server/webhooks.ts";
 
 const seedPath = path.resolve(process.cwd(), "data/sunday-demo.json");
@@ -79,6 +80,42 @@ function leak(value: unknown, secret?: string): boolean {
 const hillNote =
   "Throwing a ~90-person house party on Hill St Saturday night. Need Sunday 10am cleanup and some broken glass by the patio.";
 
+const bench = [
+  { id: "priya", name: "Priya", role: "cleaner" },
+  { id: "sam", name: "Sam", role: "cleaner" },
+  { id: "marcus", name: "Marcus", role: "cleaner" },
+];
+
+type OpsJob = {
+  id: string;
+  status: string;
+  guestTier: string;
+  quote: { total: string };
+  headsUp: string[];
+  suggestedAddOns: string[];
+  crew: { id: string; name: string }[];
+  updates: { text: string }[];
+  review: { required: boolean; reasons: string[]; decision: string };
+  automation: { intake: string; dispatch: string };
+};
+
+async function waitForOpsJob(
+  app: ReturnType<typeof createApp>,
+  id: string,
+  ready: (job: OpsJob) => boolean,
+): Promise<OpsJob> {
+  const deadline = Date.now() + 2000;
+  let last = "missing";
+  while (Date.now() < deadline) {
+    const state = await request(app).get("/api/state");
+    const job = (state.body.jobs as OpsJob[]).find((item) => item.id === id);
+    if (job && ready(job)) return job;
+    last = JSON.stringify(job?.automation ?? null);
+    await new Promise((resolve) => setTimeout(resolve, 15));
+  }
+  throw new Error(`Job ${id} did not settle (${last}).`);
+}
+
 describe("sunday demo", () => {
   it("seeds the Hill St job and the ten-person roster", () => {
     const raw = JSON.parse(fs.readFileSync(seedPath, "utf8")) as unknown;
@@ -131,11 +168,14 @@ describe("http api", () => {
     expect(state.body.jobs[0].quote.perCleaner).toBe("129.60");
     expect(state.body.jobs[0].quote.hourly).toBe("28.80");
     expect(state.body.jobs[0].quote.total).toBe("648");
+    expect(state.body.jobs[0].automation).toEqual({ intake: "not_wired", dispatch: "not_wired" });
     expect(leak(state.body)).toBe(false);
 
     const job = await request(app).get("/api/jobs/job_hill_st");
     expect(job.status).toBe(200);
     expect(job.body.job.quote.total).toBe("648");
+    expect(job.body.job.checkedByGrok).toBe(false);
+    expect(job.body.job.automation).toBeUndefined();
     expect(job.body.job.cancelPolicy).toContain("Free cancellation up to 24 hours");
     expect(job.body.job.crew.find((person: { lead: boolean }) => person.lead).phone).toBe("(734) 555-0194");
     expect(JSON.stringify(job.body)).not.toContain("129.60");
@@ -158,9 +198,10 @@ describe("http api", () => {
       hasPhotos: true,
     });
     expect(created.status).toBe(201);
-    expect(created.body.job.guestTier).toBe("25-60");
-    expect(created.body.job.quote.total).toBe("219");
-    expect(created.body.job.bumpMessage).toBe("Your note mentioned 40 guests, so we quoted the 25-60 tier.");
+    expect(created.body.job.guestTier).toBe("60+");
+    expect(created.body.job.quote.total).toBe("279");
+    expect(created.body.job.bumpMessage).toBe("Your note mentioned about 90 guests, so we quoted the 60+ tier.");
+    expect(created.body.job.checkedByGrok).toBe(false);
     expect(created.body.job.arrivalWindow).toBe("10:00–10:30 AM");
     expect(created.body.job.reviewRequired).toBe(false);
     expect(leak(created.body)).toBe(false);
@@ -206,12 +247,14 @@ describe("http api", () => {
     expect(confirmed.body.job.updates.map((update: { text: string }) => update.text)).toEqual([
       "Crew dispatched.",
       "Booking confirmed.",
+      "Grok Bot checked the note.",
     ]);
+    expect(confirmed.body.job.checkedByGrok).toBe(true);
     expect(leak(confirmed.body, token)).toBe(false);
 
     const again = await request(app).post(`/api/jobs/${created.body.job.id}/confirm`).send({});
     expect(again.status).toBe(200);
-    expect(again.body.job.updates).toHaveLength(2);
+    expect(again.body.job.updates).toHaveLength(3);
 
     const customer = await request(app).get(`/api/jobs/${created.body.job.id}`);
     expect(leak(customer.body, token)).toBe(false);
@@ -221,6 +264,7 @@ describe("http api", () => {
 
   it("falls back locally when live intake does not answer, and that holds dispatch for review", async () => {
     expect(DEFAULT_WEBHOOK_TIMEOUT_MS).toBe(8000);
+    expect(DEFAULT_CALLBACK_WINDOW_MS).toBe(180000);
     const { app, logs } = appFor({ intakeWebhookUrl: "https://intake.test/hang", webhookTimeoutMs: 30 });
     const created = await request(app).post("/api/inquiries").send({
       note: "a small apartment party",
@@ -229,8 +273,12 @@ describe("http api", () => {
     });
     expect(created.status).toBe(201);
     expect(created.body.job.quote.total).toBe("169");
-    expect(created.body.job.reviewRequired).toBe(true);
-    expect(created.body.job.reviewMessages.join(" ")).toContain("did not answer in time");
+    expect(created.body.job.reviewRequired).toBe(false);
+    expect(created.body.job.checkedByGrok).toBe(false);
+    const settled = await waitForOpsJob(app, created.body.job.id, (job) => job.automation.intake === "local_fallback");
+    expect(settled.quote.total).toBe("169");
+    expect(settled.review.required).toBe(true);
+    expect(settled.review.reasons).toContain("intake_timeout");
     expect(logs.join("\n")).toContain("Webhook did not answer in time.");
     expect(leak(created.body)).toBe(false);
     expect(logs.join("\n")).not.toContain("callback_token");
@@ -327,7 +375,7 @@ describe("http api", () => {
   });
 
   it("uses a dispatch webhook plan when one comes back", async () => {
-    const { app } = appFor({ dispatchWebhookUrl: "https://dispatch.test/dispatch-plan" });
+    const { app, calls } = appFor({ dispatchWebhookUrl: "https://dispatch.test/dispatch-plan" });
     const created = await request(app).post("/api/inquiries").send({
       note: "40 friends",
       homeSize: "house",
@@ -338,6 +386,7 @@ describe("http api", () => {
     expect(confirmed.status).toBe(200);
     expect(confirmed.body.job.status).toBe("dispatched");
     expect(confirmed.body.job.crew.map((person: { name: string }) => person.name)).toEqual(["Priya", "Sam"]);
+    expect(calls[0]?.body.available_cleaners).toEqual(bench);
   });
 
   it("reuses an idempotency key", async () => {
@@ -355,5 +404,214 @@ describe("http api", () => {
     expect(second.body.job.id).toBe(first.body.job.id);
     const state = await request(app).get("/api/state");
     expect(state.body.jobs.filter((job: { id: string }) => job.id === first.body.job.id)).toHaveLength(1);
+  });
+
+  it("sends the intake bearer token and strips it from logs", async () => {
+    const secret = "intake-secret-123456";
+    const seen: string[] = [];
+    const { app } = appFor({
+      intakeWebhookUrl: "https://intake.test/intake-40",
+      intakeWebhookSecret: secret,
+      fetchImpl: async (_url, init) => {
+        seen.push(new Headers(init?.headers).get("authorization") ?? "");
+        return new Response(
+          JSON.stringify({ guest_count: 10, guest_phrase: "10 guests", hazards: [], suggested_add_ons: [] }),
+          { status: 200 },
+        );
+      },
+    });
+    const created = await request(app).post("/api/inquiries").send({
+      note: "10 friends",
+      homeSize: "apartment",
+      guestTier: "<25",
+    });
+    expect(created.status).toBe(201);
+    expect(seen).toEqual([`Bearer ${secret}`]);
+
+    const logs: string[] = [];
+    const store = new Store({
+      seedPath,
+      now: () => new Date("2026-12-06T14:12:00.000Z"),
+      createId: () => "job_redact",
+      createToken: () => "token-redact-aaaaaaaaaaaaaaaa",
+      intakeWebhookUrl: null,
+      dispatchWebhookUrl: null,
+      intakeWebhookSecret: secret,
+      dispatchWebhookSecret: "dispatch-secret-123456",
+      publicBaseUrl: null,
+      webhookTimeoutMs: 50,
+      callbackWindowMs: 50,
+      fetchImpl: async () => new Response(null, { status: 204 }),
+      logger: (message) => logs.push(message),
+    });
+    store.log(`saw ${secret} and dispatch-secret-123456`);
+    expect(logs).toEqual(["saw [redacted] and [redacted]"]);
+    store.dispose();
+  });
+
+  it("keeps waiting after a non-quote 200 and applies the quote callback", async () => {
+    const { app, calls } = appFor({
+      intakeWebhookUrl: "https://intake.test/accepted-json",
+      callbackWindowMs: 5000,
+      fetchImpl: async (url, init) => {
+        calls.push({ url: String(url), body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown> });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      },
+    });
+    const created = await request(app).post("/api/inquiries").send({
+      note: "a small apartment party",
+      homeSize: "apartment",
+      guestTier: "<25",
+    });
+    expect(created.body.job.quote.total).toBe("169");
+    expect(created.body.job.checkedByGrok).toBe(false);
+    const waiting = await waitForOpsJob(app, created.body.job.id, (job) => job.automation.intake === "waiting");
+    expect(waiting.quote.total).toBe("169");
+    const token = String(calls[0]?.body.callback_token);
+    const quoted = await request(app)
+      .post(`/api/jobs/${created.body.job.id}/quote`)
+      .set("X-Callback-Token", token)
+      .send({ guest_count: 40, guest_phrase: "40 guests", hazards: [], suggested_add_ons: [] });
+    expect(quoted.status).toBe(200);
+    const job = (quoted.body.jobs as OpsJob[]).find((item) => item.id === created.body.job.id);
+    expect(job?.automation.intake).toBe("grok");
+    expect(job?.quote.total).toBe("219");
+    expect(job?.updates.map((update) => update.text)).toContain("Grok Bot checked the note.");
+    const customer = await request(app).get(`/api/jobs/${created.body.job.id}`);
+    expect(customer.body.job.checkedByGrok).toBe(true);
+    expect(customer.body.job.automation).toBeUndefined();
+    expect(leak(customer.body, token)).toBe(false);
+  });
+
+  it("uses the local quote when the intake callback misses the window", async () => {
+    const { app } = appFor({
+      intakeWebhookUrl: "https://intake.test/accepted",
+      callbackWindowMs: 30,
+    });
+    const created = await request(app).post("/api/inquiries").send({
+      note: "a small apartment party",
+      homeSize: "apartment",
+      guestTier: "<25",
+    });
+    const settled = await waitForOpsJob(app, created.body.job.id, (job) => job.automation.intake === "local_fallback");
+    expect(settled.quote.total).toBe("169");
+    expect(settled.review.reasons).toContain("intake_timeout");
+    expect(settled.updates.map((update) => update.text)).toContain("Grok Bot did not reply in time; local rules used.");
+    const customer = await request(app).get(`/api/jobs/${created.body.job.id}`);
+    expect(customer.body.job.checkedByGrok).toBe(false);
+    expect(customer.body.job.reviewMessages.join(" ")).toContain("did not answer in time");
+  });
+
+  it("falls back as soon as the intake webhook fails", async () => {
+    const { app } = appFor({
+      intakeWebhookUrl: "https://intake.test/nope",
+      callbackWindowMs: 5000,
+    });
+    const created = await request(app).post("/api/inquiries").send({
+      note: "a small apartment party",
+      homeSize: "apartment",
+      guestTier: "<25",
+    });
+    const settled = await waitForOpsJob(app, created.body.job.id, (job) => job.automation.intake === "local_fallback");
+    expect(settled.review.reasons).toEqual(["intake_timeout"]);
+    expect(settled.updates.map((update) => update.text)).not.toContain("Grok Bot did not reply in time; local rules used.");
+    expect(settled.quote.total).toBe("169");
+  });
+
+  it("does not let a late quote change a confirmed price", async () => {
+    const { app, calls } = appFor({
+      intakeWebhookUrl: "https://intake.test/accepted",
+      callbackWindowMs: 5000,
+    });
+    const created = await request(app).post("/api/inquiries").send({
+      note: "small gathering",
+      homeSize: "large_frat",
+      guestTier: "<25",
+      preferredWindow: "Sunday 10:00 AM",
+    });
+    expect(created.body.job.quote.total).toBe("379");
+    const token = String(calls[0]?.body.callback_token);
+    const confirmed = await request(app).post(`/api/jobs/${created.body.job.id}/confirm`).send({});
+    expect(confirmed.body.job.status).toBe("needs_review");
+    const quoted = await request(app)
+      .post(`/api/jobs/${created.body.job.id}/quote`)
+      .set("X-Callback-Token", token)
+      .send({
+        guest_count: 90,
+        guest_phrase: "about 90 guests",
+        hazards: ["broken_glass"],
+        suggested_add_ons: [],
+      });
+    expect(quoted.status).toBe(200);
+    const job = (quoted.body.jobs as OpsJob[]).find((item) => item.id === created.body.job.id);
+    expect(job?.quote.total).toBe("379");
+    expect(job?.headsUp).toEqual(["broken_glass"]);
+    expect(job?.automation.intake).toBe("grok");
+    expect(job?.guestTier).toBe("<25");
+    expect(job?.updates.map((update) => update.text)).toContain("Grok Bot checked the note.");
+  });
+
+  it("assigns the crew from a later dispatch callback and ignores a repeat", async () => {
+    const secret = "dispatch-secret-123456";
+    const headers: string[] = [];
+    const { app, calls } = appFor({
+      dispatchWebhookUrl: "https://dispatch.test/accepted-json",
+      dispatchWebhookSecret: secret,
+      callbackWindowMs: 5000,
+      fetchImpl: async (url, init) => {
+        headers.push(new Headers(init?.headers).get("authorization") ?? "");
+        calls.push({ url: String(url), body: JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown> });
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      },
+    });
+    const created = await request(app).post("/api/inquiries").send({
+      note: "Dinner for 15 guests",
+      homeSize: "apartment",
+      guestTier: "<25",
+      preferredWindow: "Sunday 11:00 AM",
+    });
+    const confirmed = await request(app).post(`/api/jobs/${created.body.job.id}/confirm`).send({});
+    expect(confirmed.status).toBe(200);
+    expect(confirmed.body.job.status).toBe("confirmed");
+    expect(confirmed.body.job.crew).toEqual([]);
+    expect(confirmed.body.job.checkedByGrok).toBe(false);
+    expect(headers).toEqual([`Bearer ${secret}`]);
+    expect(calls[0]?.body.available_cleaners).toEqual(bench);
+    const token = String(calls[0]?.body.callback_token);
+    const waiting = await waitForOpsJob(app, created.body.job.id, (job) => job.automation.dispatch === "waiting");
+    expect(waiting.crew).toEqual([]);
+
+    const plan = {
+      cleaner_ids: ["priya"],
+      lead_id: "priya",
+      arrival_window: "11:00–11:30 AM",
+      supplies: ["Heavy trash bags", "Gloves", "All-purpose cleaner"],
+      route_note: ["Arrive on time.", "No safety heads-up on the note.", "Bag trash and take it to the curb bins."],
+    };
+    const dispatched = await request(app)
+      .post(`/api/jobs/${created.body.job.id}/dispatch`)
+      .set("X-Callback-Token", token)
+      .send(plan);
+    expect(dispatched.status).toBe(200);
+    const job = (dispatched.body.jobs as OpsJob[]).find((item) => item.id === created.body.job.id);
+    expect(job?.automation.dispatch).toBe("grok");
+    expect(job?.status).toBe("dispatched");
+    expect(job?.crew.map((person) => person.id)).toEqual(["priya"]);
+    expect(job?.updates.map((update) => update.text)).toContain("Grok Bot assigned the crew.");
+    const updateCount = job?.updates.length ?? 0;
+
+    const again = await request(app)
+      .post(`/api/jobs/${created.body.job.id}/dispatch`)
+      .set("X-Callback-Token", token)
+      .send({ ...plan, cleaner_ids: ["sam"], lead_id: "sam" });
+    expect(again.status).toBe(200);
+    const same = (again.body.jobs as OpsJob[]).find((item) => item.id === created.body.job.id);
+    expect(same?.crew.map((person) => person.id)).toEqual(["priya"]);
+    expect(same?.automation.dispatch).toBe("grok");
+    expect(same?.updates).toHaveLength(updateCount);
+    const customer = await request(app).get(`/api/jobs/${created.body.job.id}`);
+    expect(customer.body.job.checkedByGrok).toBe(true);
+    expect(JSON.stringify(customer.body)).not.toContain(secret);
+    expect(leak(customer.body, token)).toBe(false);
   });
 });

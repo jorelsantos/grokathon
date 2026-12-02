@@ -2,7 +2,7 @@ import fs from "node:fs";
 import { timingSafeEqual } from "node:crypto";
 
 import { buildDemoState, parseSeed } from "../domain/demo.ts";
-import { interpretIntake, parseAssessment, parseNote, type InterpretedIntake } from "../domain/intake.ts";
+import { crewNoteFor, interpretIntake, parseAssessment, parseNote, type InterpretedIntake } from "../domain/intake.ts";
 import { clockLabel, shortPlace } from "../domain/money.ts";
 import {
   arrivalWindowFromPreferred,
@@ -12,11 +12,13 @@ import {
   supplyList,
 } from "../domain/plan.ts";
 import {
+  assertNever,
   isRosterId,
   type DemoState,
   type DispatchPlan,
   type IntakeAssessment,
   type Job,
+  type ReviewReason,
   type RosterId,
 } from "../domain/types.ts";
 import type { InquiryInput } from "./parseRequest.ts";
@@ -39,11 +41,19 @@ export type StoreOptions = {
   createToken: () => string;
   intakeWebhookUrl: string | null;
   dispatchWebhookUrl: string | null;
+  intakeWebhookSecret: string | null;
+  dispatchWebhookSecret: string | null;
   publicBaseUrl: string | null;
   webhookTimeoutMs: number;
+  callbackWindowMs: number;
   fetchImpl: typeof fetch;
   logger: (message: string) => void;
 };
+
+function looksLikeIntake(json: unknown): boolean {
+  if (!json || typeof json !== "object" || Array.isArray(json)) return false;
+  return ["guest_count", "guest_phrase", "hazards", "suggested_add_ons"].some((key) => key in json);
+}
 
 function tokenMatches(stored: string, provided: string): boolean {
   const left = Buffer.from(stored);
@@ -54,8 +64,9 @@ function tokenMatches(stored: string, provided: string): boolean {
 
 export class Store {
   private state: DemoState;
-  private readonly intakeInflight = new Map<string, Promise<void>>();
   private readonly confirmInflight = new Map<string, Promise<StoreResult<Job>>>();
+  private readonly intakeTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly dispatchTimers = new Map<string, ReturnType<typeof setTimeout>>();
 
   constructor(private readonly options: StoreOptions) {
     this.state = this.freshState();
@@ -70,10 +81,15 @@ export class Store {
   }
 
   reset(): DemoState {
-    this.intakeInflight.clear();
     this.confirmInflight.clear();
+    this.clearTimers();
     this.state = this.freshState();
     return this.state;
+  }
+
+  dispose(): void {
+    this.confirmInflight.clear();
+    this.clearTimers();
   }
 
   job(id: string): Job | undefined {
@@ -83,23 +99,14 @@ export class Store {
   async createInquiry(input: InquiryInput, idempotencyKey: string | null): Promise<Job> {
     if (idempotencyKey) {
       const existing = this.state.jobs.find((item) => item.idempotencyKey === idempotencyKey);
-      if (existing) {
-        const pending = this.intakeInflight.get(existing.id);
-        if (pending) await pending;
-        return this.mustJob(existing.id);
-      }
+      if (existing) return this.mustJob(existing.id);
     }
     const local = parseNote(input.note);
     const job = this.insertJob(input, local, idempotencyKey);
     if (!this.options.intakeWebhookUrl) return job;
-    const pending = this.finishIntake(job, local);
-    this.intakeInflight.set(job.id, pending);
-    try {
-      await pending;
-    } finally {
-      this.intakeInflight.delete(job.id);
-    }
-    return this.mustJob(job.id);
+    job.automation = { ...job.automation, intake: "waiting" };
+    void this.finishIntake(job.id);
+    return job;
   }
 
   applyQuote(jobId: string, token: string, assessment: IntakeAssessment): StoreResult<Job> {
@@ -107,7 +114,7 @@ export class Store {
     if (!job) return { ok: false, code: "not_found" };
     if (!tokenMatches(job.callbackToken, token)) return { ok: false, code: "bad_token" };
     if (job.dispatchLocked) return { ok: false, code: "conflict", error: "This job is already dispatched." };
-    this.writeInterpretation(job, this.interpret(job, assessment, false), job.confirmed);
+    this.acceptIntake(job, assessment);
     return { ok: true, value: job };
   }
 
@@ -127,10 +134,12 @@ export class Store {
     const job = this.job(jobId);
     if (!job) return { ok: false, code: "not_found" };
     if (!tokenMatches(job.callbackToken, token)) return { ok: false, code: "bad_token" };
+    if (job.dispatchLocked) return { ok: true, value: job };
     if (!job.confirmed) return { ok: false, code: "conflict", error: "The customer has not confirmed this booking." };
     if (job.review.required && job.review.decision !== "approved") {
       return { ok: false, code: "conflict", error: "An operator has to approve this booking before dispatch." };
     }
+    const waiting = job.automation.dispatch === "waiting";
     if (plan && !this.assignPlan(job, plan)) {
       return { ok: false, code: "conflict", error: "That crew is not free on Sunday." };
     }
@@ -140,7 +149,12 @@ export class Store {
         return { ok: false, code: "conflict", error: "Not enough cleaners are free on Sunday." };
       }
     }
-    this.lock(job, "Crew dispatched.");
+    if (waiting) {
+      this.clearDispatchTimer(job.id);
+      job.automation = { ...job.automation, dispatch: "grok" };
+      this.addUpdate(job, "Grok Bot assigned the crew.");
+    }
+    if (this.canLock(job)) this.lock(job, "Crew dispatched.");
     return { ok: true, value: job };
   }
 
@@ -199,7 +213,10 @@ export class Store {
   }
 
   private secrets(): string[] {
-    return this.state.jobs.map((job) => job.callbackToken);
+    const secrets = this.state.jobs.map((job) => job.callbackToken);
+    if (this.options.intakeWebhookSecret) secrets.push(this.options.intakeWebhookSecret);
+    if (this.options.dispatchWebhookSecret) secrets.push(this.options.dispatchWebhookSecret);
+    return secrets;
   }
 
   private mustJob(id: string): Job {
@@ -273,6 +290,7 @@ export class Store {
       routeNote: [],
       crewNote: interpreted.crewNote,
       updates: [],
+      automation: { intake: "not_wired", dispatch: "not_wired" },
     };
     this.state.jobs.push(job);
     return job;
@@ -295,27 +313,39 @@ export class Store {
     else if (job.leadId) this.refreshPlan(job);
   }
 
-  private async finishIntake(job: Job, local: IntakeAssessment): Promise<void> {
+  private async finishIntake(jobId: string): Promise<void> {
     const url = this.options.intakeWebhookUrl;
-    if (!url) return;
+    const job = this.job(jobId);
+    if (!url || !job) return;
     const result = await postJson({
       url,
       body: this.intakePayload(job),
       timeoutMs: this.options.webhookTimeoutMs,
       fetchImpl: this.options.fetchImpl,
       logger: (message) => this.log(message),
+      bearerToken: this.options.intakeWebhookSecret,
     });
-    if (result.ok && result.status === 202) return;
-    if (!result.ok || result.json === null) {
-      this.writeInterpretation(job, this.interpret(job, local, true), false);
-      return;
+    const current = this.job(jobId);
+    if (!current || current.automation.intake !== "waiting") return;
+    switch (result.kind) {
+      case "failed":
+        this.markIntakeFallback(current, false);
+        return;
+      case "result": {
+        const assessment = looksLikeIntake(result.json) ? parseAssessment(result.json) : null;
+        if (assessment) {
+          this.acceptIntake(current, assessment);
+          return;
+        }
+        this.armIntakeTimer(current);
+        return;
+      }
+      case "accepted":
+        this.armIntakeTimer(current);
+        return;
+      default:
+        assertNever(result);
     }
-    const assessment = parseAssessment(result.json);
-    if (!assessment) {
-      this.writeInterpretation(job, this.interpret(job, local, true), false);
-      return;
-    }
-    this.writeInterpretation(job, this.interpret(job, assessment, false), false);
   }
 
   private intakePayload(job: Job) {
@@ -347,6 +377,9 @@ export class Store {
       callback_path: callbackPath,
       ...(this.callbackUrl(callbackPath) ? { callback_url: this.callbackUrl(callbackPath) } : {}),
       callback_token: job.callbackToken,
+      available_cleaners: this.state.cleaners
+        .filter((person) => person.sunday === "bench")
+        .map((person) => ({ id: person.id, name: person.name, role: "cleaner" })),
       job: {
         address: job.address,
         arrival_window: job.arrivalWindow,
@@ -376,45 +409,71 @@ export class Store {
       return { ok: false, code: "conflict", error: "This booking is on hold." };
     }
     if (job.confirmed) return { ok: true, value: job };
-    if (!this.canLock(job) && !this.options.dispatchWebhookUrl) {
-      job.confirmed = true;
-      this.addUpdate(job, "Booking confirmed.");
-      return { ok: true, value: job };
-    }
-    const resolved = await this.resolveDispatch(job);
-    if (resolved.kind === "conflict") return { ok: false, code: "conflict", error: resolved.error };
-    if (resolved.kind === "plan" && !this.assignPlan(job, resolved.plan)) {
-      return { ok: false, code: "conflict", error: "Not enough cleaners are free on Sunday." };
-    }
-    job.confirmed = true;
-    this.addUpdate(job, "Booking confirmed.");
-    if (resolved.kind === "plan" && this.canLock(job)) this.lock(job, "Crew dispatched.");
-    return { ok: true, value: job };
-  }
+    if (!this.options.dispatchWebhookUrl) return this.useLocalDispatch(job, false);
 
-  private async resolveDispatch(job: Job): Promise<
-    { kind: "plan"; plan: DispatchPlan } | { kind: "accepted" } | { kind: "conflict"; error: string }
-  > {
-    const fallback = (): { kind: "plan"; plan: DispatchPlan } | { kind: "conflict"; error: string } => {
-      const plan = this.builtInPlan(job);
-      if (!plan) return { kind: "conflict", error: "Not enough cleaners are free on Sunday." };
-      return { kind: "plan", plan };
-    };
-    const url = this.options.dispatchWebhookUrl;
-    if (!url) return fallback();
+    job.confirmed = true;
+    job.automation = { ...job.automation, dispatch: "waiting" };
+    this.addUpdate(job, "Booking confirmed.");
     const result = await postJson({
-      url,
+      url: this.options.dispatchWebhookUrl,
       body: this.dispatchPayload(job),
       timeoutMs: this.options.webhookTimeoutMs,
       fetchImpl: this.options.fetchImpl,
       logger: (message) => this.log(message),
+      bearerToken: this.options.dispatchWebhookSecret,
     });
-    if (!result.ok) return fallback();
-    if (result.status === 202) return { kind: "accepted" };
-    if (result.json === null) return fallback();
-    const plan = parseDispatchPlan(result.json);
-    if (!plan) return fallback();
-    return { kind: "plan", plan };
+    const current = this.job(jobId);
+    if (!current) return { ok: false, code: "not_found" };
+    if (current.dispatchLocked || current.automation.dispatch !== "waiting") return { ok: true, value: current };
+    switch (result.kind) {
+      case "failed":
+        return this.useLocalDispatch(current, true);
+      case "result": {
+        const plan = parseDispatchPlan(result.json);
+        if (plan) return this.useGrokPlan(current, plan);
+        this.armDispatchTimer(current);
+        return { ok: true, value: current };
+      }
+      case "accepted":
+        this.armDispatchTimer(current);
+        return { ok: true, value: current };
+      default:
+        return assertNever(result);
+    }
+  }
+
+  private useGrokPlan(job: Job, plan: DispatchPlan): StoreResult<Job> {
+    if (!this.assignPlan(job, plan)) {
+      job.confirmed = false;
+      job.automation = { ...job.automation, dispatch: "not_wired" };
+      job.updates = job.updates.filter((update) => update.text !== "Booking confirmed.");
+      return { ok: false, code: "conflict", error: "That crew is not free on Sunday." };
+    }
+    this.clearDispatchTimer(job.id);
+    job.automation = { ...job.automation, dispatch: "grok" };
+    this.addUpdate(job, "Grok Bot assigned the crew.");
+    if (this.canLock(job)) this.lock(job, "Crew dispatched.");
+    return { ok: true, value: job };
+  }
+
+  private useLocalDispatch(job: Job, fromWebhook: boolean): StoreResult<Job> {
+    this.clearDispatchTimer(job.id);
+    if (fromWebhook || this.canLock(job)) {
+      const plan = this.builtInPlan(job);
+      if (!plan || !this.assignPlan(job, plan)) {
+        if (fromWebhook) {
+          job.automation = { ...job.automation, dispatch: "local_fallback" };
+          this.addUpdate(job, "Grok Bot did not reply in time; local dispatch used.");
+        }
+        return { ok: false, code: "conflict", error: "Not enough cleaners are free on Sunday." };
+      }
+    }
+    job.confirmed = true;
+    job.automation = { ...job.automation, dispatch: fromWebhook ? "local_fallback" : "not_wired" };
+    this.addUpdate(job, "Booking confirmed.");
+    if (fromWebhook) this.addUpdate(job, "Grok Bot did not reply in time; local dispatch used.");
+    if (this.canLock(job) && job.leadId) this.lock(job, "Crew dispatched.");
+    return { ok: true, value: job };
   }
 
   private canLock(job: Job): boolean {
@@ -528,8 +587,105 @@ export class Store {
   }
 
   private lock(job: Job, text: string): void {
+    if (job.automation.dispatch === "waiting") {
+      this.clearDispatchTimer(job.id);
+      job.automation = { ...job.automation, dispatch: "local_fallback" };
+    }
     if (job.dispatchLocked) return;
     job.dispatchLocked = true;
     this.addUpdate(job, text);
+  }
+
+  private acceptIntake(job: Job, assessment: IntakeAssessment): void {
+    const waiting = job.automation.intake === "waiting";
+    if (job.confirmed || job.automation.intake === "local_fallback") this.addCrewSignals(job, assessment);
+    else this.writeInterpretation(job, this.interpret(job, assessment, false), false);
+    if (!waiting) return;
+    this.clearIntakeTimer(job.id);
+    job.automation = { ...job.automation, intake: "grok" };
+    this.addUpdate(job, "Grok Bot checked the note.");
+  }
+
+  private addCrewSignals(job: Job, assessment: IntakeAssessment): void {
+    const interpreted = this.interpret(job, assessment, false);
+    for (const hazard of interpreted.headsUp) {
+      if (!job.headsUp.includes(hazard)) job.headsUp.push(hazard);
+    }
+    for (const hazard of interpreted.pauseHazards) {
+      if (!job.pauseHazards.includes(hazard)) job.pauseHazards.push(hazard);
+    }
+    job.crewNote = crewNoteFor(job.note, job.headsUp);
+    if (interpreted.pauseHazards.length > 0) this.addReviewReason(job, "pause_hazard");
+    if (job.leadId) this.refreshPlan(job);
+  }
+
+  private addReviewReason(job: Job, reason: ReviewReason): void {
+    if (!job.review.required) {
+      job.review = { required: true, reasons: [reason], decision: "pending" };
+      return;
+    }
+    if (job.review.reasons.includes(reason)) return;
+    const reasons = [...job.review.reasons, reason];
+    const first = reasons[0];
+    if (!first) return;
+    const reopen = reason === "pause_hazard" && job.review.decision === "approved";
+    job.review = {
+      required: true,
+      reasons: [first, ...reasons.slice(1)],
+      decision: job.review.decision === "held" ? "held" : reopen ? "pending" : job.review.decision,
+    };
+  }
+
+  private markIntakeFallback(job: Job, timedOut: boolean): void {
+    if (job.automation.intake !== "waiting") return;
+    this.clearIntakeTimer(job.id);
+    job.automation = { ...job.automation, intake: "local_fallback" };
+    this.addReviewReason(job, "intake_timeout");
+    if (timedOut) this.addUpdate(job, "Grok Bot did not reply in time; local rules used.");
+  }
+
+  private armIntakeTimer(job: Job): void {
+    this.clearIntakeTimer(job.id);
+    const timer = setTimeout(() => {
+      this.intakeTimers.delete(job.id);
+      const current = this.job(job.id);
+      if (!current || current.automation.intake !== "waiting") return;
+      this.markIntakeFallback(current, true);
+    }, this.options.callbackWindowMs);
+    timer.unref();
+    this.intakeTimers.set(job.id, timer);
+  }
+
+  private armDispatchTimer(job: Job): void {
+    this.clearDispatchTimer(job.id);
+    const timer = setTimeout(() => {
+      this.dispatchTimers.delete(job.id);
+      const current = this.job(job.id);
+      if (!current || current.automation.dispatch !== "waiting" || current.dispatchLocked) return;
+      this.useLocalDispatch(current, true);
+    }, this.options.callbackWindowMs);
+    timer.unref();
+    this.dispatchTimers.set(job.id, timer);
+  }
+
+  private clearIntakeTimer(jobId: string): void {
+    const timer = this.intakeTimers.get(jobId);
+    if (!timer) return;
+    clearTimeout(timer);
+    this.intakeTimers.delete(jobId);
+  }
+
+  private clearDispatchTimer(jobId: string): void {
+    const timer = this.dispatchTimers.get(jobId);
+    if (!timer) return;
+    clearTimeout(timer);
+    this.dispatchTimers.delete(jobId);
+  }
+
+  private clearTimers(): void {
+    for (const timer of this.intakeTimers.values()) clearTimeout(timer);
+    for (const timer of this.dispatchTimers.values()) clearTimeout(timer);
+    this.intakeTimers.clear();
+    this.dispatchTimers.clear();
   }
 }

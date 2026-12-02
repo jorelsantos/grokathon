@@ -248,6 +248,7 @@ export function buildDemoState(seed: SundaySeed, tokenFor: (jobId: string) => st
       }),
       crewNote: interpreted.crewNote,
       updates: seedJob.updates.map((update) => ({ ...update })),
+      automation: { intake: "not_wired", dispatch: "not_wired" },
     };
     return job;
   });

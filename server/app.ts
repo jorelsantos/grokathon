@@ -11,11 +11,26 @@ import { customerJob, opsState } from "./serialize.ts";
 import { Store, type StoreFailure, type StoreOptions } from "./store.ts";
 import { DEFAULT_WEBHOOK_TIMEOUT_MS } from "./webhooks.ts";
 
+export const DEFAULT_CALLBACK_WINDOW_MS = 180_000;
+
 export type AppOverrides = Partial<StoreOptions> & { staticDir?: string | null };
 
 function envUrl(name: string): string | null {
   const value = process.env[name]?.trim();
   return value ? value : null;
+}
+
+function envSecret(name: string): string | null {
+  const value = process.env[name]?.trim();
+  return value ? value : null;
+}
+
+function envCallbackWindow(): number {
+  const raw = process.env.GROK_CALLBACK_WINDOW_MS?.trim();
+  if (!raw) return DEFAULT_CALLBACK_WINDOW_MS;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 0) return DEFAULT_CALLBACK_WINDOW_MS;
+  return value;
 }
 
 function sendFailure(res: Response, failure: StoreFailure): void {
@@ -72,8 +87,11 @@ export function createApp(overrides: AppOverrides = {}) {
     createToken: () => crypto.randomBytes(32).toString("hex"),
     intakeWebhookUrl: envUrl("INTAKE_WEBHOOK_URL"),
     dispatchWebhookUrl: envUrl("DISPATCH_WEBHOOK_URL"),
+    intakeWebhookSecret: envSecret("INTAKE_WEBHOOK_SECRET"),
+    dispatchWebhookSecret: envSecret("DISPATCH_WEBHOOK_SECRET"),
     publicBaseUrl: envUrl("PUBLIC_BASE_URL"),
     webhookTimeoutMs: DEFAULT_WEBHOOK_TIMEOUT_MS,
+    callbackWindowMs: envCallbackWindow(),
     fetchImpl: globalThis.fetch,
     logger: (message) => {
       console.log(message);

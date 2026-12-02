@@ -95,6 +95,7 @@ export function customerJob(state: DemoState, job: Job) {
     crewNote: job.crewNote,
     updates: job.updates.map((update) => ({ at: update.at, label: update.label, text: update.text })),
     dispatchPhone: state.dispatchPhone,
+    checkedByGrok: job.automation.intake === "grok" || job.automation.dispatch === "grok",
   };
 }
 
@@ -111,6 +112,7 @@ export function opsJob(state: DemoState, job: Job) {
     pauseHazards: job.pauseHazards,
     supplies: job.supplies,
     routeNote: job.routeNote,
+    automation: { intake: job.automation.intake, dispatch: job.automation.dispatch },
   };
 }
 
