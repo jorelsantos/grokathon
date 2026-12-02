@@ -144,10 +144,6 @@ try {
   await page.getByRole("button", { name: "Apartment" }).click();
   await page.getByRole("button", { name: "Under 25" }).click();
   await page.getByRole("button", { name: "11:00 AM" }).click();
-  const chooser = page.waitForEvent("filechooser");
-  await page.getByRole("button", { name: "Add photos" }).click();
-  await (await chooser).setFiles({ name: "patio.jpg", mimeType: "image/jpeg", buffer: Buffer.from("photo") });
-  await page.getByText("patio.jpg").waitFor();
   await page.getByRole("button", { name: "Get instant quote" }).click();
   await page.getByLabel("$169 flat price").waitFor();
   if ((await page.getByText(/quoted the/).count()) !== 0) fail("The custom inquiry showed a guest bump.");

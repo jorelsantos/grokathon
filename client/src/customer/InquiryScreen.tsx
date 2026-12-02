@@ -1,14 +1,13 @@
-import { useRef, useState } from "react";
+import { useState } from "react";
 import { ADD_ON_IDS, GUEST_TIERS, HOME_SIZES, homeHint, homeLabel, type AddOnId } from "../../../domain/types.ts";
 import { postInquiry } from "./api.ts";
-import { CheckIcon, ChevronIcon, ImageIcon, PlusIcon, UpIcon } from "./icons.tsx";
+import { CheckIcon, ChevronIcon, UpIcon } from "./icons.tsx";
 import {
   ARRIVALS,
   INCLUDED_LINE,
   SAMPLE_LABEL,
   addOnDetail,
   addOnSummary,
-  appendPhotos,
   emptyDraft,
   guestLabel,
   inquiryGap,
@@ -25,7 +24,6 @@ import {
 type InquiryScreenProps = { go: (path: string) => void };
 
 export function InquiryScreen({ go }: InquiryScreenProps) {
-  const fileRef = useRef<HTMLInputElement>(null);
   const [draft, setDraft] = useState<InquiryDraft>(() => recallDraft() ?? emptyDraft());
   const [trayOpen, setTrayOpen] = useState(() => trayStartsOpen(recallDraft() ?? emptyDraft()));
   const [error, setError] = useState("");
@@ -39,18 +37,6 @@ export function InquiryScreen({ go }: InquiryScreenProps) {
     rememberDraft(next);
     setTrayOpen(openTray);
     setError("");
-  }
-
-  function openPhotos() {
-    setTrayOpen(true);
-    fileRef.current?.click();
-  }
-
-  function onFiles(list: FileList | null) {
-    if (!list || list.length === 0) return;
-    const incoming = [...list].map((file) => ({ name: file.name, type: file.type }));
-    commit({ ...draft, photos: appendPhotos(draft.photos, incoming) }, true);
-    if (fileRef.current) fileRef.current.value = "";
   }
 
   async function submit() {
@@ -93,10 +79,6 @@ export function InquiryScreen({ go }: InquiryScreenProps) {
             onChange={(event) => commit({ ...draft, note: event.target.value })}
           />
           <div className="bar">
-            <button className="addphoto" type="button" onClick={openPhotos}>
-              <PlusIcon />
-              Add photos
-            </button>
             <button className="send" type="submit" disabled={pending}>
               Get instant quote
               <span className="ar" aria-hidden="true">
@@ -179,7 +161,7 @@ export function InquiryScreen({ go }: InquiryScreenProps) {
             aria-expanded={trayOpen}
             onClick={() => setTrayOpen((open) => !open)}
           >
-            <span className="t">Add-ons & photos</span>
+            <span className="t">Add-ons</span>
             <span className="s">{addOnSummary(selected)}</span>
             <span className="g" />
             <span className="chev">
@@ -198,30 +180,11 @@ export function InquiryScreen({ go }: InquiryScreenProps) {
                     onToggle={() => commit({ ...draft, modes: toggleMode(draft.note, draft.modes, id) })}
                   />
                 ))}
-                <div className="drop-col">
-                  <button className="drop" type="button" onClick={openPhotos}>
-                    <b>
-                      <ImageIcon />
-                      Drop photos here
-                    </b>
-                    <span>Helps us spot hazards and extras</span>
-                  </button>
-                  {draft.photos.length > 0 ? <p className="files">{draft.photos.map((photo) => photo.name).join(", ")}</p> : null}
-                </div>
                 <p className="included">{INCLUDED_LINE}</p>
               </div>
             </div>
           </div>
         </div>
-        <input
-          ref={fileRef}
-          className="file"
-          type="file"
-          accept="image/*"
-          multiple
-          aria-label="Photos"
-          onChange={(event) => onFiles(event.target.files)}
-        />
       </form>
       {error ? (
         <p className="warn" role="alert">

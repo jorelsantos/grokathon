@@ -92,7 +92,7 @@ async function assertFits(page, label) {
     const view = document.documentElement.clientWidth;
     const scrollWidth = document.documentElement.scrollWidth;
     const controls = [];
-    for (const el of document.querySelectorAll(".send, .btn.sm, .addphoto")) {
+    for (const el of document.querySelectorAll(".send, .btn.sm")) {
       const rect = el.getBoundingClientRect();
       if (rect.width < 2 || rect.height < 2) continue;
       const past = rect.right > view + 1 || rect.left < -1;
@@ -148,8 +148,14 @@ async function runViewport(page, viewport) {
 
   await page.goto(`${base}/ops`, { waitUntil: "domcontentloaded" });
   await page.getByRole("heading", { name: /Needs review/ }).waitFor();
+  await page.getByText("Intake: Demo mode · Dispatch: Demo mode").waitFor();
   if (!page.url().endsWith("/ops")) fail(`Deep link left /ops at ${page.url()}.`);
   await assertFits(page, `${viewport.name} ops deep link`);
+  await settle(page);
+  await page.screenshot({
+    path: `${artifacts}/spiffy-${viewport.name}-ops.png`,
+    fullPage: true,
+  });
 
   await page.goto(`${base}/quote/job_hill_st`, { waitUntil: "domcontentloaded" });
   await page.getByRole("heading", { name: "Review your booking" }).waitFor();
@@ -185,10 +191,13 @@ async function runViewport(page, viewport) {
   if (fridge !== "false") fail("Inside fridge was selected by the sample.");
   await assertClean(page, `${viewport.name} inquiry`, false);
   await assertFits(page, `${viewport.name} inquiry`);
-  if (mobile) {
-    await settle(page);
-    await page.screenshot({ path: `${artifacts}/spiffy-mobile-inquiry.png`, fullPage: true });
-  }
+  if ((await page.getByText("Add photos").count()) !== 0) fail(`${viewport.name} inquiry still offers photo upload.`);
+  if ((await page.getByText(/spot hazards/i).count()) !== 0) fail(`${viewport.name} inquiry still claims photo hazard detection.`);
+  await settle(page);
+  await page.screenshot({
+    path: `${artifacts}/spiffy-${viewport.name}-inquiry.png`,
+    fullPage: true,
+  });
 
   await page.getByRole("button", { name: "Get instant quote" }).click();
   await page.getByText("Your note mentioned about 90 guests, so we quoted the 60+ tier.").waitFor();

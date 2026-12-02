@@ -1,5 +1,5 @@
 import { guestLabel, spokenReviewNote, type CustomerStatus } from "../customer/model.ts";
-import { assertNever } from "../../../domain/types.ts";
+import { assertNever, type AutomationStatus } from "../../../domain/types.ts";
 import { parseGuestTier } from "../../../domain/intake.ts";
 
 export type SundayStatus = "assigned" | "bench" | "off";
@@ -27,6 +27,7 @@ export type BoardJob = {
   pay: { perCleaner: string; hourly: string };
   crew: { id: string; name: string; lead: boolean }[];
   updates: { label: string; text: string }[];
+  automation: { intake: AutomationStatus; dispatch: AutomationStatus };
 };
 
 export type OpsBoardView = {
@@ -92,6 +93,25 @@ export function dotKind(status: SundayStatus): "a" | "b" | "o" {
     default:
       return assertNever(status);
   }
+}
+
+export function automationLabel(status: AutomationStatus): string {
+  switch (status) {
+    case "grok":
+      return "Grok Bot";
+    case "waiting":
+      return "Waiting on Grok Bot";
+    case "local_fallback":
+      return "Local fallback";
+    case "not_wired":
+      return "Demo mode";
+    default:
+      return assertNever(status);
+  }
+}
+
+export function automationLine(automation: { intake: AutomationStatus; dispatch: AutomationStatus }): string {
+  return `Intake: ${automationLabel(automation.intake)} · Dispatch: ${automationLabel(automation.dispatch)}`;
 }
 
 export function operatorLog(updates: readonly { label: string; text: string }[]): { label: string; text: string }[] {
@@ -168,6 +188,7 @@ function parseJob(value: unknown): BoardJob | null {
   const supplies = parseSupplies(raw.supplies);
   const crew = parseCrew(raw.crew);
   const updates = parseUpdates(raw.updates);
+  const automation = parseAutomation(raw.automation);
   if (
     !id ||
     address === null ||
@@ -182,7 +203,8 @@ function parseJob(value: unknown): BoardJob | null {
     !reviewMessages ||
     !supplies ||
     !crew ||
-    !updates
+    !updates ||
+    !automation
   ) {
     return null;
   }
@@ -201,7 +223,29 @@ function parseJob(value: unknown): BoardJob | null {
     pay,
     crew,
     updates,
+    automation,
   };
+}
+
+function parseAutomation(value: unknown): BoardJob["automation"] | null {
+  const raw = asRecord(value);
+  if (!raw) return null;
+  const intake = parseAutomationStatus(raw.intake);
+  const dispatch = parseAutomationStatus(raw.dispatch);
+  if (!intake || !dispatch) return null;
+  return { intake, dispatch };
+}
+
+function parseAutomationStatus(value: unknown): AutomationStatus | null {
+  switch (value) {
+    case "grok":
+    case "waiting":
+    case "local_fallback":
+    case "not_wired":
+      return value;
+    default:
+      return null;
+  }
 }
 
 function parseCrew(value: unknown): BoardJob["crew"] | null {

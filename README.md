@@ -46,13 +46,18 @@ npm run verify:e2e
 
 ## Webhooks
 
-Leave these unset to price the job and assign the crew on this machine.
+Leave the URL variables unset to price the job and assign the crew on this machine. The inquiry response always returns that local quote immediately.
 
-- `INTAKE_WEBHOOK_URL` sends a new inquiry to a live routine. Spiffy includes a callback token on that request. If the call fails, or takes longer than 8 seconds, Spiffy prices the note locally and holds the job for review.
-- `DISPATCH_WEBHOOK_URL` asks a live routine to assign the crew. If it is unset, or the call fails, Spiffy assigns the Sunday bench in roster order.
+- `INTAKE_WEBHOOK_URL` sends a new inquiry to Grok Bot. Spiffy includes a callback token on that request. A valid quote in the POST reply replaces the local quote until the customer confirms. `200` with a non-quote body, an empty `2xx`, or `202` means Spiffy waits for `POST /api/jobs/:id/quote`.
+- `INTAKE_WEBHOOK_SECRET` is sent as `Authorization: Bearer` on the intake POST when set.
+- `DISPATCH_WEBHOOK_URL` asks Grok Bot to assign the crew. The POST includes `available_cleaners`, the people on the bench at that moment, each with `id`, `name`, and `role`. A valid plan in the reply is assigned immediately. `200` with a non-plan body, an empty `2xx`, or `202` means Spiffy waits for `POST /api/jobs/:id/dispatch`.
+- `DISPATCH_WEBHOOK_SECRET` is sent as `Authorization: Bearer` on the dispatch POST when set.
 - `PUBLIC_BASE_URL` is the public origin Spiffy adds to the callback URL. Omit it to send only the callback path.
+- `GROK_CALLBACK_WINDOW_MS` is how long Spiffy waits for a callback after an accepted POST. The default is `180000` (3 minutes). The POST itself still gives up after 8 seconds.
 
-Do not commit tokens, `.env` files, or customer data. Customer pages and customer API responses do not include the callback token or crew pay.
+If the POST fails, or the callback misses that window, Spiffy keeps the local quote or assigns the Sunday bench and records the fallback. A quote callback never changes the price after the customer confirms. It can still add a crew heads-up or a review flag before the job is locked. A second dispatch callback on a locked job returns 200 and changes nothing.
+
+Do not commit tokens, `.env` files, or customer data. Customer pages and customer API responses do not include the callback token, the webhook secrets, or crew pay. A customer response adds `checkedByGrok` when Grok Bot priced the job or assigned the crew.
 
 ## Deploy
 

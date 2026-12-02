@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import {
+  automationLine,
   dotKind,
   dropTargetId,
   operatorLog,
@@ -12,6 +13,8 @@ import {
   type RosterRow,
 } from "./model.ts";
 
+const OPS_POLL_MS = 3000;
+
 type OpsBoardProps = { go: (path: string) => void };
 
 export function OpsBoard({ go }: OpsBoardProps) {
@@ -21,30 +24,44 @@ export function OpsBoard({ go }: OpsBoardProps) {
   const [flash, setFlash] = useState<ReadonlySet<string>>(new Set());
   const seen = useRef(new Map<string, string>());
   const ticket = useRef(0);
+  const loaded = useRef(false);
 
   useEffect(() => {
-    const current = ++ticket.current;
-    void (async () => {
-      try {
-        const response = await fetch("/api/state", { headers: { accept: "application/json" } });
-        const payload = await readJson(response);
-        if (current !== ticket.current) return;
-        if (!response.ok) {
-          setError(errorText(payload, "The API did not answer."));
-          return;
+    let ignore = false;
+    const pull = (background: boolean) => {
+      if (background && document.visibilityState === "hidden") return;
+      const generation = ticket.current;
+      void (async () => {
+        try {
+          const response = await fetch("/api/state", { headers: { accept: "application/json" } });
+          const payload = await readJson(response);
+          if (ignore || generation !== ticket.current) return;
+          const parsed = response.ok ? parseOpsState(payload) : null;
+          if (!parsed) {
+            if (!loaded.current) {
+              setError(response.ok ? "We couldn't read Sunday." : errorText(payload, "The API did not answer."));
+            }
+            return;
+          }
+          loaded.current = true;
+          setError("");
+          setBoard(parsed);
+        } catch {
+          if (!ignore && generation === ticket.current && !loaded.current) setError("The API did not answer.");
         }
-        const parsed = parseOpsState(payload);
-        if (!parsed) {
-          setError("We couldn't read Sunday.");
-          return;
-        }
-        setBoard(parsed);
-      } catch {
-        if (current === ticket.current) setError("The API did not answer.");
-      }
-    })();
+      })();
+    };
+    pull(false);
+    const timer = window.setInterval(() => pull(true), OPS_POLL_MS);
+    const wake = () => pull(true);
+    window.addEventListener("focus", wake);
+    document.addEventListener("visibilitychange", wake);
     return () => {
+      ignore = true;
       ticket.current += 1;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", wake);
+      document.removeEventListener("visibilitychange", wake);
     };
   }, []);
 
@@ -202,6 +219,7 @@ function JobCard({
       <p className="job-meta">
         {job.homeLabel} · {job.guestLabel} guests · ${job.total}
       </p>
+      <p className="aside-line">{automationLine(job.automation)}</p>
       {why ? (
         <p className="why">
           <i className="dot r" aria-hidden="true" />

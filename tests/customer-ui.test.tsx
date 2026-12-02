@@ -75,7 +75,9 @@ describe("customer screens", () => {
     expect(screen.getByRole("button", { name: guestLabel("25-60") }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("button", { name: "10:00 AM" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("button", { name: /Dishes & kitchen reset/ }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("button", { name: /Add-ons & photos/ }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByRole("button", { name: /Add-ons/ }).getAttribute("aria-expanded")).toBe("true");
+    expect(screen.queryByRole("button", { name: "Add photos" })).toBeNull();
+    expect(screen.queryByText(/spot hazards/i)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Get instant quote" }));
     expect(await screen.findByText("Your note mentioned about 90 guests, so we quoted the 60+ tier.")).toBeTruthy();
@@ -126,11 +128,7 @@ describe("customer screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Apartment" }));
     fireEvent.click(screen.getByRole("button", { name: "Under 25" }));
     fireEvent.click(screen.getByRole("button", { name: "11:00 AM" }));
-    const input = document.querySelector("input[type=file]") as HTMLInputElement;
-    const file = new File(["hello"], "patio.jpg", { type: "image/jpeg" });
-    Object.defineProperty(input, "files", { configurable: true, value: [file] });
-    fireEvent.change(input);
-    expect(screen.getByText(/patio\.jpg/)).toBeTruthy();
+    expect(document.querySelector("input[type=file]")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Get instant quote" }));
     expect(await screen.findByLabelText("$169 flat price")).toBeTruthy();
@@ -159,6 +157,7 @@ describe("customer screens", () => {
     render(<App />);
     expect(await screen.findByRole("heading", { name: /Needs review 1/ })).toBeTruthy();
     expect(screen.getByText("814 Hill St")).toBeTruthy();
+    expect(screen.getByText("Intake: Demo mode · Dispatch: Demo mode")).toBeTruthy();
     expect(screen.getByText(/Large \/ Frat · 60\+ guests · \$648/)).toBeTruthy();
     expect(screen.getByText("Note says about 90 guests, not 25–60.")).toBeTruthy();
     expect(screen.getByText("Broken glass by patio")).toBeTruthy();
