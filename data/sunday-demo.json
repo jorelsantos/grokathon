@@ -1,0 +1,43 @@
+{
+  "market": "Ann Arbor, MI",
+  "serviceDate": "2026-12-06",
+  "serviceDateLabel": "Sunday, Dec 6",
+  "dispatchPhone": "(734) 555-0100",
+  "cleaners": [
+    { "id": "john", "name": "John", "phone": null, "sunday": "assigned" },
+    { "id": "maya", "name": "Maya", "phone": "(734) 555-0194", "sunday": "assigned" },
+    { "id": "dre", "name": "Dre", "phone": null, "sunday": "assigned" },
+    { "id": "priya", "name": "Priya", "phone": null, "sunday": "bench" },
+    { "id": "sam", "name": "Sam", "phone": null, "sunday": "bench" },
+    { "id": "marcus", "name": "Marcus", "phone": null, "sunday": "bench" },
+    { "id": "devon", "name": "Devon", "phone": null, "sunday": "off" },
+    { "id": "elena", "name": "Elena", "phone": null, "sunday": "off" },
+    { "id": "tessa", "name": "Tessa", "phone": null, "sunday": "off" },
+    { "id": "noah", "name": "Noah", "phone": null, "sunday": "off" }
+  ],
+  "jobs": [
+    {
+      "id": "job_hill_st",
+      "note": "Throwing a ~90-person house party on Hill St Saturday night. Need Sunday 10am cleanup—some broken glass by the patio and the kitchen is gonna be rough.",
+      "address": "814 Hill St, Ann Arbor",
+      "preferredWindow": "Sunday 10:00 AM",
+      "arrivalWindow": "10:00–10:30 AM",
+      "whenLabel": "Sunday, Dec 6 · 10:00 AM",
+      "homeSize": "large_frat",
+      "requestedGuestTier": "25-60",
+      "addOns": ["dishes_kitchen"],
+      "photos": [],
+      "hasPhotos": false,
+      "crewIds": ["maya", "john", "dre"],
+      "leadId": "maya",
+      "confirmed": true,
+      "updates": [
+        {
+          "at": "2026-12-04T15:00:00.000Z",
+          "label": "Fri",
+          "text": "Booking confirmed."
+        }
+      ]
+    }
+  ]
+}

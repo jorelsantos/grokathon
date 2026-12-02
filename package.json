@@ -1,17 +1,46 @@
 {
-  "name": "umich-clean-connect",
+  "name": "spiffy",
   "version": "1.0.0",
-  "description": "AI-native cleaning service marketplace for University of Michigan area - Grokathon project",
-  "main": "server.js",
+  "private": true,
+  "description": "Spiffy indoor party cleanup for Ann Arbor. One employed crew, one rate card.",
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
-    "start": "node server.js",
-    "dev": "node server.js"
+    "dev": "concurrently -k -n api,web \"tsx watch server/index.ts\" \"vite\"",
+    "build": "tsc --noEmit && vite build && esbuild server/index.ts --bundle --platform=node --format=esm --packages=external --outfile=dist/server.js",
+    "start": "node dist/server.js",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "verify:ui": "node scripts/verify-customer-screens.mjs",
+    "verify:ops": "node scripts/verify-tracker-ops.mjs",
+    "verify:e2e": "node scripts/verify-e2e.mjs"
   },
   "dependencies": {
-    "express": "^4.18.2",
-    "cors": "^2.8.5",
-    "body-parser": "^1.20.2",
-    "axios": "^1.6.0",
-    "uuid": "^9.0.1"
+    "@number-flow/react": "^0.6.2",
+    "express": "^4.21.2",
+    "motion": "^14.14.0"
+  },
+  "devDependencies": {
+    "@fontsource-variable/inter": "^5.3.0",
+    "@testing-library/react": "^16.3.3",
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.15.21",
+    "@types/react": "^19.1.2",
+    "@types/react-dom": "^19.1.2",
+    "@types/supertest": "^6.0.3",
+    "@vitejs/plugin-react": "^4.4.1",
+    "concurrently": "^9.1.2",
+    "esbuild": "^0.25.4",
+    "jsdom": "^31.0.1",
+    "playwright-core": "^1.65.2",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "supertest": "^7.1.0",
+    "tsx": "^4.19.4",
+    "typescript": "^5.8.3",
+    "vite": "^6.3.5",
+    "vitest": "^3.1.3"
   }
 }
