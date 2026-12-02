@@ -13,7 +13,7 @@ const stubPort = 4198;
 const anchorDate = "2026-12-06";
 const artifacts = "/opt/cursor/artifacts";
 const sampleNote =
-  "Throwing a ~90-person house party on Hill St Saturday night. Need Sunday 10am cleanup—some broken glass by the patio and the kitchen is gonna be rough.";
+  "House party for about 90 guests at the Hill Street frat. The kitchen is full of dishes, and there is broken glass by the patio.";
 const apartmentNote = "Dinner for 15 guests in a small apartment. The living room needs a reset Sunday morning.";
 const payWords = ["129.60", "388.80", "101.40", "28.80", "perCleaner", "crewPay"];
 const tokenWords = ["callback_token", "callbackToken"];
@@ -175,7 +175,11 @@ function dateLabel(iso) {
 
 function upcomingLabels() {
   const start = detroitISO();
-  return Array.from({ length: 7 }, (_, index) => dateLabel(addIsoDays(start, index)));
+  return Array.from({ length: 14 }, (_, index) => dateLabel(addIsoDays(start, index)));
+}
+
+async function chooseServiceDate(page, label) {
+  await page.getByRole("combobox", { name: "Service date" }).selectOption({ label });
 }
 
 async function readJson(response) {
@@ -303,7 +307,7 @@ async function assertPasscode() {
 async function expectStep(page, name) {
   const current = page.locator(".steps li[aria-current='step']");
   await current.waitFor();
-  const text = (await current.innerText()).replace(/\s+/g, " ").trim();
+  const text = (await current.innerText()).replace(/✓/g, "").replace(/\s+/g, " ").trim();
   if (text !== name) fail(`Tracker step was ${JSON.stringify(text)}, expected ${name}.`);
 }
 
@@ -326,6 +330,7 @@ async function walkFourSteps(page, viewport, dispatchBody) {
   }
   await page.goto(`${baseB}/track/${id}`, { waitUntil: "domcontentloaded" });
   await expectStep(page, "Confirmed");
+  await page.getByText("Waiting for Grok Bot crew assignment…").waitFor();
   await assertFits(page, `${viewport.name} confirmed tracker`);
   const token = dispatchBody.current?.callback_token;
   if (!token) fail("The dispatch webhook did not record a callback.");
@@ -339,29 +344,42 @@ async function walkFourSteps(page, viewport, dispatchBody) {
   await expectStep(page, "Dispatched");
 
   await page.goto(`${baseB}/crew`, { waitUntil: "domcontentloaded" });
-  await page.getByRole("heading", { name: "42 Packard St, Ann Arbor" }).waitFor();
-  for (const label of upcomingLabels()) {
-    await page.getByRole("button", { name: label, exact: true }).click();
-  }
-  await page.getByRole("button", { name: "Sunday, Dec 6", exact: true }).click();
-  await page.getByRole("heading", { name: "42 Packard St, Ann Arbor" }).waitFor();
+  if (!page.url().endsWith("/ops")) fail(`Crew bookmark stayed on ${page.url()}.`);
+  const packard = page.locator("article.job-item", { hasText: "42 Packard St" });
+  await packard.waitFor();
+  const dateCount = await page.getByRole("combobox", { name: "Service date" }).locator("option").count();
+  if (dateCount !== 14) fail(`Ops listed ${dateCount} service dates.`);
+  const labels = upcomingLabels();
+  await chooseServiceDate(page, labels[labels.length - 1]);
+  await chooseServiceDate(page, "Sunday, Dec 6");
+  await packard.waitFor();
+  await packard.locator(".route li").first().waitFor();
+  await packard.getByText(/crew ·/).waitFor();
   await assertClean(page, `${viewport.name} crew`, true);
   await assertFits(page, `${viewport.name} crew`);
   await settle(page);
   await page.screenshot({ path: `${artifacts}/spiffy-${viewport.name}-crew.png`, fullPage: true });
-  await page.getByRole("button", { name: "On my way" }).click();
-  await page.getByRole("link", { name: "Customer tracker" }).click();
+  await packard.getByRole("button", { name: "On my way" }).click();
+  await packard.getByRole("link", { name: "Customer tracker" }).click();
   await expectStep(page, "On the way");
   await page.getByRole("heading", { name: /On the way/ }).waitFor();
+  if ((await page.getByText("Waiting for Grok Bot crew assignment…").count()) !== 0) {
+    fail("The tracker still waited for dispatch after the crew was on the way.");
+  }
   await page.goto(`${baseB}/crew`, { waitUntil: "domcontentloaded" });
-  await page.getByRole("button", { name: "Done" }).click();
+  await packard.getByRole("button", { name: "Done" }).click();
   await page.goto(`${baseB}/track/${id}`, { waitUntil: "domcontentloaded" });
   await expectStep(page, "Done");
   await page.getByRole("heading", { name: "Done Cleanup complete." }).waitFor();
+  const checks = await page.locator(".steps .mark").count();
+  if (checks !== 4) fail(`The done tracker showed ${checks} checks.`);
   await assertClean(page, `${viewport.name} done tracker`, false);
   await assertFits(page, `${viewport.name} done tracker`);
   await settle(page);
   await page.screenshot({ path: `${artifacts}/spiffy-${viewport.name}-tracker-done.png`, fullPage: true });
+  if (viewport.name === "mobile") {
+    await page.screenshot({ path: `${artifacts}/spiffy-pr7-mobile-tracker-done.png`, fullPage: true });
+  }
 }
 
 async function freshInquiry(page) {
@@ -408,16 +426,28 @@ async function runViewport(page, viewport, dispatchBody) {
   await freshInquiry(page);
   await page.getByRole("textbox", { name: /Describe the party/ }).fill("leftover text that should disappear");
   await page.getByRole("textbox", { name: "Address" }).fill("999 Nowhere");
-  await page.getByRole("button", { name: /Try sample/ }).click();
+  await page.getByRole("button", { name: "Demo: 90-guest frat house" }).click();
   await page.getByRole("button", { name: /Dishes & kitchen reset/ }).waitFor();
   const note = await page.getByRole("textbox", { name: /Describe the party/ }).inputValue();
   const address = await page.getByRole("textbox", { name: "Address" }).inputValue();
   if (note !== sampleNote) fail(`Sample note was ${JSON.stringify(note)}.`);
-  if (address !== "814 Hill St, Ann Arbor") fail(`Sample address was ${JSON.stringify(address)}.`);
-  for (const name of ["Large / Frat", "25–60", "10:00 AM", "Dishes & kitchen reset"]) {
-    const pressed = await page.getByRole("button", { name }).first().getAttribute("aria-pressed");
+  if (address !== "814 Hill St") fail(`Sample address was ${JSON.stringify(address)}.`);
+  for (const name of ["Large / Frat", "60+"]) {
+    const pressed = await page.getByRole("button", { name, exact: true }).getAttribute("aria-pressed");
     if (pressed !== "true") fail(`${name} was not selected.`);
   }
+  const dishes = await page.getByRole("button", { name: /Dishes & kitchen reset/ }).getAttribute("aria-pressed");
+  if (dishes !== "true") fail("Dishes was not selected.");
+  const arrival = await page.getByRole("combobox", { name: "Arrival" }).inputValue();
+  if (arrival !== "10") fail(`Arrival was ${arrival}.`);
+  const arrivalLabels = await page.getByRole("combobox", { name: "Arrival" }).locator("option").allTextContents();
+  if (!arrivalLabels.includes("1:00–1:30 PM")) fail(`Arrival options were ${arrivalLabels.join(", ")}.`);
+  const inquiryDates = await page.getByRole("combobox", { name: "Service date" }).locator("option").count();
+  if (inquiryDates !== 14) fail(`Inquiry listed ${inquiryDates} service dates.`);
+  const confirmed = await page
+    .getByRole("checkbox", { name: "Confirm service address: 814 Hill St, Ann Arbor, MI" })
+    .getAttribute("aria-checked");
+  if (confirmed !== "true") fail("The Hill St address was not confirmed.");
   const fridge = await page.getByRole("button", { name: /Inside fridge/ }).getAttribute("aria-pressed");
   if (fridge !== "false") fail("Inside fridge was selected by the sample.");
   await assertClean(page, `${viewport.name} inquiry`, false);
@@ -429,23 +459,31 @@ async function runViewport(page, viewport, dispatchBody) {
     path: `${artifacts}/spiffy-${viewport.name}-inquiry.png`,
     fullPage: true,
   });
-  for (const label of upcomingLabels()) {
-    await page.getByRole("button", { name: label, exact: true }).click();
-  }
-  await page.getByRole("button", { name: "Sunday, Dec 6", exact: true }).click();
+  await page.screenshot({
+    path: `${artifacts}/spiffy-pr7-${viewport.name}-inquiry.png`,
+    fullPage: true,
+  });
+  const dayLabels = upcomingLabels();
+  await chooseServiceDate(page, dayLabels[dayLabels.length - 1]);
+  await chooseServiceDate(page, "Sunday, Dec 6");
   await page.getByRole("button", { name: "House", exact: true }).click();
   await page.getByRole("button", { name: "Large / Frat", exact: true }).click();
   await page.getByRole("button", { name: "Under 25", exact: true }).click();
+  await page.getByText("Your note mentions ~90 guests, which quotes at the 60+ tier.").waitFor();
+  await page.getByRole("button", { name: "Switch to 60+" }).click();
+  await page.getByRole("button", { name: "Under 25", exact: true }).click();
   await page.getByRole("button", { name: "25–60", exact: true }).click();
-  await page.getByRole("button", { name: "9:00 AM", exact: true }).click();
-  await page.getByRole("button", { name: "10:00 AM", exact: true }).click();
+  await page.getByRole("combobox", { name: "Arrival" }).selectOption({ label: "9:00–9:30 AM" });
+  await page.getByRole("combobox", { name: "Arrival" }).selectOption({ label: "10:00–10:30 AM" });
   await page.getByRole("button", { name: /Dishes & kitchen reset/ }).click();
   await page.getByRole("button", { name: /Dishes & kitchen reset/ }).click();
-  await page.getByRole("link", { name: "Crew" }).click();
-  await page.getByText("No jobs are out yet.").waitFor();
+  await page.getByRole("link", { name: "Ops" }).click();
+  await page.getByRole("heading", { name: /Needs review/ }).waitFor();
+  if ((await page.getByRole("link", { name: "Crew" }).count()) !== 0) fail("Ops still links to Crew.");
   await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
   await page.getByRole("button", { name: "Get instant quote" }).click();
   await page.getByText("Your note mentioned about 90 guests, so we quoted the 60+ tier.").waitFor();
+  await page.getByText("Selected: 25–60 · Note mentions ~90 · Quoted: 60+ tier").waitFor();
   await page.getByLabel("$648 flat price").waitFor();
   await page.getByText("3 cleaners · about 4.5 hours").waitFor();
   const up = await dollarsDuring(page, () => page.getByRole("button", { name: /Inside fridge/ }).click());
@@ -479,10 +517,9 @@ async function runViewport(page, viewport, dispatchBody) {
   await page.locator(".policy").waitFor();
 
   await page.goto(`${base}/ops`, { waitUntil: "domcontentloaded" });
-  for (const label of upcomingLabels()) {
-    await page.getByRole("button", { name: label, exact: true }).click();
+  for (const label of [upcomingLabels().at(-1), "Sunday, Dec 6"]) {
+    await chooseServiceDate(page, label);
   }
-  await page.getByRole("button", { name: "Sunday, Dec 6", exact: true }).click();
   await page.getByRole("heading", { name: "814 Hill St" }).first().waitFor();
   const hillsBefore = await page.getByRole("heading", { name: "814 Hill St" }).count();
   if (hillsBefore < 2) fail(`The new Hill St job was missing from ops (${hillsBefore}).`);
@@ -496,6 +533,10 @@ async function runViewport(page, viewport, dispatchBody) {
   await assertFits(page, `${viewport.name} ops with the new job`);
   await page.getByRole("button", { name: "Approve & dispatch" }).first().click();
   await page.getByText("Hill St approved and dispatched.").waitFor();
+  if (!mobile) {
+    await settle(page);
+    await page.screenshot({ path: `${artifacts}/spiffy-pr7-desktop-ops.png`, fullPage: true });
+  }
   await page.getByRole("heading", { name: /Needs review 1/ }).waitFor();
   await page.getByRole("button", { name: "Simulate drop" }).click();
   await page.getByText("Priya replaced John. Arrival window unchanged.").waitFor();
@@ -520,7 +561,8 @@ async function runViewport(page, viewport, dispatchBody) {
   await page.getByRole("textbox", { name: "Address" }).fill("42 Packard St, Ann Arbor");
   await page.getByRole("button", { name: "Apartment", exact: true }).click();
   await page.getByRole("button", { name: "Under 25", exact: true }).click();
-  await page.getByRole("button", { name: "11:00 AM", exact: true }).click();
+  await page.getByRole("combobox", { name: "Arrival" }).selectOption({ label: "11:00–11:30 AM" });
+  await page.getByRole("checkbox", { name: /Confirm service address: 42 Packard St, Ann Arbor, MI/ }).click();
   await page.getByRole("button", { name: "Get instant quote" }).click();
   await page.getByLabel("$169 flat price").waitFor();
   await page.getByText("1 cleaner · about 2.5 hours").waitFor();
@@ -551,14 +593,16 @@ async function runViewport(page, viewport, dispatchBody) {
     await page.getByRole("button", { name: "Hold", exact: true }).click();
     await page.getByText("On hold").waitFor();
   }
-  await page.getByRole("link", { name: "Crew" }).click();
-  const hillCrew = page.locator("article.crew-card", { hasText: "814 Hill St" });
-  await hillCrew.waitFor();
-  await hillCrew.getByRole("button", { name: "On my way" }).click();
-  await hillCrew.getByRole("button", { name: "On my way" }).waitFor({ state: "detached" });
-  await hillCrew.getByRole("button", { name: "Done" }).click();
-  await page.getByText("No jobs are out yet.").waitFor();
-  await page.getByRole("link", { name: "Ops" }).click();
+  const hillCards = page.locator("article.job-item", { hasText: "814 Hill St" });
+  const hillIndex = await hillCards.evaluateAll((nodes) =>
+    nodes.findIndex((node) => [...node.querySelectorAll("button")].some((button) => button.textContent?.trim() === "On my way")),
+  );
+  if (hillIndex < 0) fail("No dispatched Hill St job was ready.");
+  const hillShift = hillCards.nth(hillIndex);
+  await hillShift.getByRole("button", { name: "On my way" }).click();
+  await hillShift.getByRole("button", { name: "On my way" }).waitFor({ state: "detached" });
+  await hillShift.getByRole("button", { name: "Done" }).click();
+  await hillShift.getByText("Cleanup complete.").waitFor();
   await page.getByRole("button", { name: "Reset demo" }).click();
   await page.locator(".roster-row", { hasText: "Maya" }).filter({ hasText: "Assigned" }).filter({ hasText: "Hill St" }).waitFor();
   await page.locator(".roster-row", { hasText: "John" }).filter({ hasText: "Assigned" }).filter({ hasText: "Hill St" }).waitFor();
@@ -602,6 +646,70 @@ async function waitForUrl(url) {
   fail(`Nothing answered ${url}.`);
 }
 
+async function assertIntakePoll(page) {
+  const intakePort = 4193;
+  const appPort = 4195;
+  const appBase = `http://127.0.0.1:${appPort}`;
+  let token = "";
+  const intake = http.createServer((req, res) => {
+    const chunks = [];
+    req.on("data", (chunk) => chunks.push(chunk));
+    req.on("end", () => {
+      try {
+        token = JSON.parse(Buffer.concat(chunks).toString("utf8")).callback_token ?? "";
+      } catch {
+        token = "";
+      }
+      res.writeHead(202);
+      res.end();
+    });
+  });
+  await listen(intake, intakePort);
+  const child = spawn("node", ["dist/server.js"], {
+    env: {
+      ...process.env,
+      NODE_ENV: "production",
+      PORT: String(appPort),
+      INTAKE_WEBHOOK_URL: `http://127.0.0.1:${intakePort}/intake`,
+      DISPATCH_WEBHOOK_URL: "",
+      PUBLIC_BASE_URL: "",
+      OPS_PASSCODE: "",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  try {
+    await waitForUrl(`${appBase}/api/health`);
+    const created = await postJson(`${appBase}/api/inquiries`, {
+      note: "House party for about 90 guests in a small apartment.",
+      homeSize: "apartment",
+      guestTier: "<25",
+      address: "712 Oakland Ave, Ann Arbor, MI",
+      preferredWindow: "1:00 PM",
+      serviceDate: anchorDate,
+    });
+    if (created.response.status !== 201) fail(`Intake poll inquiry returned ${created.response.status}.`);
+    if (created.body.job.intakeCheck !== "waiting") fail(`Intake check started as ${created.body.job.intakeCheck}.`);
+    if (created.body.job.arrivalWindow !== "1:00–1:30 PM") fail(`1:00 PM arrived as ${created.body.job.arrivalWindow}.`);
+    const deadline = Date.now() + 5000;
+    while (!token && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50));
+    if (!token) fail("The intake webhook did not record a callback token.");
+    await page.goto(`${appBase}/quote/${created.body.job.id}`, { waitUntil: "domcontentloaded" });
+    await page.getByText("Grok Bot is checking your note…").waitFor();
+    await page.getByText("Selected: Under 25 · Note mentions ~90 · Quoted: 60+ tier").waitFor();
+    const quoted = await fetch(`${appBase}/api/jobs/${created.body.job.id}/quote`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-callback-token": token },
+      body: JSON.stringify({ guest_count: 90, guest_phrase: "about 90 guests", hazards: [], suggested_add_ons: [] }),
+    });
+    if (!quoted.ok) fail(`Intake callback returned ${quoted.status}.`);
+    await page.getByText("Checked by Grok Bot").waitFor({ timeout: 8000 });
+    await assertFits(page, "quote intake poll");
+  } finally {
+    child.kill("SIGTERM");
+    await new Promise((resolve) => intake.close(resolve));
+  }
+}
+
 async function checkPasscodePrompt(page) {
   const passcode = `ops-${crypto.randomBytes(12).toString("hex")}`;
   const passPort = 4194;
@@ -631,7 +739,8 @@ async function checkPasscodePrompt(page) {
     await page.getByRole("button", { name: "Continue" }).click();
     await page.getByRole("heading", { name: /Needs review/ }).waitFor();
     await page.goto(`${passBase}/crew`, { waitUntil: "domcontentloaded" });
-    await page.getByText("No jobs are out yet.").waitFor();
+    await page.getByRole("heading", { name: /Needs review/ }).waitFor();
+    if (!page.url().endsWith("/ops")) fail(`Crew bookmark stayed on ${page.url()}.`);
     await assertFits(page, "passcode crew");
   } finally {
     child.kill("SIGTERM");
@@ -723,6 +832,7 @@ try {
     );
   });
 
+  await assertIntakePoll(page);
   await runViewport(page, { name: "desktop", width: 1280, height: 800 }, dispatchBody);
   await runViewport(page, { name: "mobile", width: 390, height: 844 }, dispatchBody);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -758,8 +868,8 @@ try {
     "The customer tracker showed With Dre & Priya and the backfill update.",
     "An apartment note for 15 guests quoted $169 and booked without review.",
     "Both new jobs appeared beside the Sunday Hill St job. Reset demo restored Maya, John, and Dre, with Priya, Sam, and Marcus on the bench.",
-    "Deep links for /ops, /crew, /quote/job_hill_st, and /track/job_hill_st served the app.",
-    "The tracker walked Confirmed, Dispatched, On the way, and Done. Crew and ops both moved a dispatched job.",
+    "Deep links for /ops, /crew, /quote/job_hill_st, and /track/job_hill_st served the app. /crew redirects to /ops.",
+    "The tracker walked Confirmed, Dispatched, On the way, and Done, with checks on the finished steps. Ops moved a dispatched job.",
     "A Dec 8 booking left the Dec 6 bench unchanged. Ops state returned 401 without the passcode and 200 with it.",
     "/api/health returned 200.",
     "No callback token, crew pay, or internal code on a customer screen. No horizontal overflow.",

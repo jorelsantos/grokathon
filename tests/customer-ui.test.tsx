@@ -68,20 +68,28 @@ describe("customer screens", () => {
 
   it("quotes the Hill St sample, shows the bump, and confirms", async () => {
     render(<App />);
-    fireEvent.click(screen.getByRole("button", { name: /Try sample/ }));
-    expect(textbox(/Describe the party/).value).toContain("~90-person");
-    expect(textbox("Address").value).toBe("814 Hill St, Ann Arbor");
+    fireEvent.click(screen.getByRole("button", { name: "Demo: 90-guest frat house" }));
+    expect(textbox(/Describe the party/).value).toContain("about 90 guests");
+    expect(textbox("Address").value).toBe("814 Hill St");
     expect(screen.getByRole("button", { name: "Large / Frat" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("button", { name: guestLabel("25-60") }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("button", { name: "10:00 AM" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: guestLabel("60+") }).getAttribute("aria-pressed")).toBe("true");
+    expect((screen.getByRole("combobox", { name: "Arrival" }) as HTMLSelectElement).value).toBe("10");
+    expect(screen.getByRole("option", { name: "1:00–1:30 PM" })).toBeTruthy();
+    const serviceDate = screen.getByRole("combobox", { name: "Service date" }) as HTMLSelectElement;
+    expect(serviceDate.value).toBe("2026-12-06");
+    expect(serviceDate.options).toHaveLength(14);
+    expect(
+      screen.getByRole("checkbox", { name: "Confirm service address: 814 Hill St, Ann Arbor, MI" }).getAttribute("aria-checked"),
+    ).toBe("true");
     expect(screen.getByRole("button", { name: /Dishes & kitchen reset/ }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("button", { name: /Add-ons/ }).getAttribute("aria-expanded")).toBe("true");
     expect(screen.queryByRole("button", { name: "Add photos" })).toBeNull();
     expect(screen.queryByText(/spot hazards/i)).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Get instant quote" }));
-    expect(await screen.findByText("Your note mentioned about 90 guests, so we quoted the 60+ tier.")).toBeTruthy();
-    expect(screen.getByText("Our team reviews large houses before confirming.")).toBeTruthy();
+    expect(await screen.findByText("Our team reviews large houses before confirming.")).toBeTruthy();
+    expect(screen.queryByText(/Your note mentioned/)).toBeNull();
+    expect(screen.queryByText(/Note mentions/)).toBeNull();
     expect(screen.getByText("Broken glass by patio.")).toBeTruthy();
     expect(screen.getByLabelText("$648 flat price")).toBeTruthy();
     expect(screen.getByText("Sunday, Dec 6 · 10:00 AM")).toBeTruthy();
@@ -96,7 +104,7 @@ describe("customer screens", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Edit details" }));
     expect(textbox(/Describe the party/).value).toContain("Hill St");
-    expect(screen.getByRole("button", { name: guestLabel("25-60") }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: guestLabel("60+") }).getAttribute("aria-pressed")).toBe("true");
 
     fireEvent.click(screen.getByRole("button", { name: "Get instant quote" }));
     expect(await screen.findByLabelText("$648 flat price")).toBeTruthy();
@@ -127,7 +135,8 @@ describe("customer screens", () => {
     fireEvent.change(textbox("Address"), { target: { value: "500 Packard St, Ann Arbor" } });
     fireEvent.click(screen.getByRole("button", { name: "Apartment" }));
     fireEvent.click(screen.getByRole("button", { name: "Under 25" }));
-    fireEvent.click(screen.getByRole("button", { name: "11:00 AM" }));
+    fireEvent.change(screen.getByRole("combobox", { name: "Arrival" }), { target: { value: "11" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: /Confirm service address: 500 Packard St, Ann Arbor, MI/ }));
     expect(document.querySelector("input[type=file]")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "Get instant quote" }));
@@ -137,8 +146,37 @@ describe("customer screens", () => {
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm booking" }));
     expect(await screen.findByRole("heading", { name: /Arriving Sunday, 11:00–11:30 AM/ })).toBeTruthy();
-    expect(screen.getByText("500 Packard St, Ann Arbor")).toBeTruthy();
+    expect(screen.getByText("500 Packard St, Ann Arbor, MI")).toBeTruthy();
     expect(calls.some((url) => url.includes("/api/state"))).toBe(false);
+  });
+
+  it("asks for a street, then offers the higher guest tier from the note", async () => {
+    render(<App />);
+    fireEvent.change(textbox("Address"), { target: { value: "Oakland Ave" } });
+    expect(screen.getByText("Add a street number and a street name.")).toBeTruthy();
+    fireEvent.change(textbox("Address"), { target: { value: "712 Oakland Ave" } });
+    const confirm = screen.getByRole("checkbox", { name: "Confirm service address: 712 Oakland Ave, Ann Arbor, MI" });
+    expect(confirm.getAttribute("aria-checked")).toBe("false");
+    fireEvent.click(screen.getByRole("button", { name: "Demo: 90-guest frat house" }));
+    fireEvent.click(screen.getByRole("button", { name: "Under 25" }));
+    expect(screen.getByText("Your note mentions ~90 guests, which quotes at the 60+ tier.")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Switch to 60+" }));
+    expect(screen.queryByText(/which quotes at the/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Under 25" }));
+    fireEvent.click(screen.getByRole("button", { name: "Get instant quote" }));
+    expect(await screen.findByText("Selected: Under 25 · Note mentions ~90 · Quoted: 60+ tier")).toBeTruthy();
+    expect(screen.getByText("Your note mentioned about 90 guests, so we quoted the 60+ tier.")).toBeTruthy();
+  });
+
+  it("opens a bookmarked crew link on the ops board", async () => {
+    window.history.pushState({}, "", "/crew");
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: /Needs review/ })).toBeTruthy();
+    expect(window.location.pathname).toBe("/ops");
+    expect(screen.queryByRole("link", { name: "Crew" })).toBeNull();
+    const dates = (await screen.findByRole("combobox", { name: "Service date" })) as HTMLSelectElement;
+    expect(dates.value).toBe("2026-12-06");
+    expect(dates.options).toHaveLength(14);
   });
 
   it("keeps the Sunday roster on the ops board", async () => {

@@ -79,20 +79,25 @@ export function progressActions(status: CustomerStatus): { onTheWay: boolean; do
   }
 }
 
-export function isShiftJob(status: CustomerStatus): boolean {
+export function showsCrewDetail(status: CustomerStatus): boolean {
   switch (status) {
     case "dispatched":
     case "on_the_way":
+    case "done":
       return true;
     case "quoted":
     case "needs_review":
     case "confirmed":
     case "held":
-    case "done":
       return false;
     default:
       return assertNever(status);
   }
+}
+
+export function crewPayLine(pay: { crewPay: string | null; perCleaner: string }): string | null {
+  if (!pay.crewPay) return null;
+  return `$${pay.crewPay} crew · $${pay.perCleaner} each`;
 }
 
 export function postureLabel(status: CustomerStatus): string | null {

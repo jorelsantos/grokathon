@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from "react";
 import { DateSwitch } from "./DateSwitch.tsx";
 import {
   automationLine,
+  crewPayLine,
   dotKind,
   dropTargetId,
   operatorLog,
   postureLabel,
   progressActions,
   reviewActions,
+  showsCrewDetail,
   sundayLabel,
   type BoardJob,
   type RosterRow,
@@ -62,17 +64,6 @@ export function OpsBoard({ go }: OpsBoardProps) {
           <span>Operations</span>
         </a>
         <span className="nav-r">
-          <a
-            className="nav-link"
-            href="/crew"
-            onClick={(event) => {
-              if (modifiedClick(event)) return;
-              event.preventDefault();
-              go("/crew");
-            }}
-          >
-            Crew
-          </a>
           <button className="nav-quiet" type="button" disabled={busy} onClick={() => void apply("/api/demo/reset", {})}>
             Reset demo
           </button>
@@ -152,6 +143,8 @@ function JobCard({
   const actions = reviewActions(job.status);
   const progress = progressActions(job.status);
   const posture = postureLabel(job.status);
+  const shift = showsCrewDetail(job.status);
+  const pay = shift ? crewPayLine(job.pay) : null;
   const why = job.guestReviewNote ?? job.reviewMessages[0] ?? null;
   const extra = job.guestReviewNote ? job.reviewMessages : job.reviewMessages.slice(1);
   const log = operatorLog(job.updates);
@@ -186,12 +179,12 @@ function JobCard({
           {held ? <span className="held">On hold</span> : null}
           {posture ? <span className="held">{posture}</span> : null}
           {progress.onTheWay ? (
-            <button className="btn sm" type="button" disabled={busy} onClick={() => onProgress("on_the_way")}>
+            <button className="btn" type="button" disabled={busy} onClick={() => onProgress("on_the_way")}>
               On my way
             </button>
           ) : null}
           {progress.done ? (
-            <button className="btn primary sm" type="button" disabled={busy} onClick={() => onProgress("done")}>
+            <button className="btn primary" type="button" disabled={busy} onClick={() => onProgress("done")}>
               Done
             </button>
           ) : null}
@@ -202,15 +195,26 @@ function JobCard({
           ) : null}
         </div>
       ) : null}
+      {shift && job.routeNote.length > 0 ? (
+        <ol className="route">
+          {job.routeNote.map((line) => (
+            <li key={line}>{line}</li>
+          ))}
+        </ol>
+      ) : null}
       {job.crewNote ? <p className="aside-line">{job.crewNote}</p> : null}
       {extra.map((line) => (
         <p className="aside-line" key={line}>
           {line}
         </p>
       ))}
-      <p className="aside-line">
-        ${job.pay.perCleaner} each · ${job.pay.hourly}/hr
-      </p>
+      {pay ? (
+        <p className="aside-line pay-strong">{pay}</p>
+      ) : (
+        <p className="aside-line">
+          ${job.pay.perCleaner} each · ${job.pay.hourly}/hr
+        </p>
+      )}
       {job.supplies.length > 0 ? <p className="aside-line">Supplies: {job.supplies.join(", ")}.</p> : null}
       <a
         className="textlink blocklink"

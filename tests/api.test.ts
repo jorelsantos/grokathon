@@ -3,7 +3,7 @@ import path from "node:path";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 
-import { ANCHOR_SERVICE_DATE } from "../domain/dates.ts";
+import { ANCHOR_SERVICE_DATE, serviceDatesFrom } from "../domain/dates.ts";
 import { buildDemoState, parseSeed } from "../domain/demo.ts";
 import { crewPayCents } from "../domain/money.ts";
 import { createApp, DEFAULT_CALLBACK_WINDOW_MS } from "../server/app.ts";
@@ -180,7 +180,13 @@ describe("http api", () => {
     expect(job.status).toBe(200);
     expect(job.body.job.quote.total).toBe("648");
     expect(job.body.job.checkedByGrok).toBe(false);
+    expect(job.body.job.intakeCheck).toBe("demo");
     expect(job.body.job.automation).toBeUndefined();
+    expect(state.body.dates.map((day: { date: string }) => day.date)).toEqual(
+      [...new Set([ANCHOR_SERVICE_DATE, ...serviceDatesFrom(new Date())])].sort(),
+    );
+    expect(state.body.dates).toHaveLength(14);
+    expect(state.body.dates.some((day: { date: string }) => day.date === ANCHOR_SERVICE_DATE)).toBe(true);
     expect(job.body.job.cancelPolicy).toContain("Free cancellation up to 24 hours");
     expect(job.body.job.crew.find((person: { lead: boolean }) => person.lead).phone).toBe("(734) 555-0194");
     expect(JSON.stringify(job.body)).not.toContain("129.60");
@@ -207,6 +213,7 @@ describe("http api", () => {
     expect(created.body.job.quote.total).toBe("279");
     expect(created.body.job.bumpMessage).toBe("Your note mentioned about 90 guests, so we quoted the 60+ tier.");
     expect(created.body.job.checkedByGrok).toBe(false);
+    expect(created.body.job.intakeCheck).toBe("waiting");
     expect(created.body.job.arrivalWindow).toBe("10:00–10:30 AM");
     expect(created.body.job.reviewRequired).toBe(false);
     expect(leak(created.body)).toBe(false);
@@ -484,6 +491,7 @@ describe("http api", () => {
     expect(job?.updates.map((update) => update.text)).toContain("Grok Bot checked the note.");
     const customer = await request(app).get(`/api/jobs/${created.body.job.id}`);
     expect(customer.body.job.checkedByGrok).toBe(true);
+    expect(customer.body.job.intakeCheck).toBe("checked");
     expect(customer.body.job.automation).toBeUndefined();
     expect(leak(customer.body, token)).toBe(false);
   });
@@ -662,6 +670,26 @@ describe("http api", () => {
     expect(twice.body.roster.find((person: { id: string }) => person.id === "maya").sunday).toBe("bench");
     const backward = await request(app).post("/api/jobs/job_hill_st/progress").send({ step: "on_the_way" });
     expect(backward.status).toBe(409);
+  });
+
+  it("keeps 1:00 PM as a 30 minute window and redirects the old crew page", async () => {
+    const { app } = appFor();
+    const created = await request(app).post("/api/inquiries").send({
+      note: "Dinner for 15 guests in a small apartment.",
+      homeSize: "apartment",
+      guestTier: "<25",
+      address: "712 Oakland Ave",
+      preferredWindow: "1:00 PM",
+      serviceDate: "2026-12-06",
+    });
+    expect(created.status).toBe(201);
+    expect(created.body.job.arrivalWindow).toBe("1:00–1:30 PM");
+    expect(created.body.job.address).toBe("712 Oakland Ave");
+    expect(created.body.job.intakeCheck).toBe("demo");
+    expect(created.body.job.automation).toBeUndefined();
+    const crew = await request(app).get("/crew");
+    expect(crew.status).toBe(302);
+    expect(crew.headers.location).toBe("/ops");
   });
 
   it("books another date without taking cleaners off the Sunday bench", async () => {

@@ -1,5 +1,5 @@
 import { parseAddOn, parseGuestTier, parseHomeSize } from "../../../domain/intake.ts";
-import { ADD_ON_IDS, type AddOnId } from "../../../domain/types.ts";
+import { ADD_ON_IDS, type AddOnId, type IntakeCheck } from "../../../domain/types.ts";
 import {
   type CustomerJob,
   type CustomerStatus,
@@ -37,6 +37,9 @@ export function parseCustomerJob(input: unknown): CustomerJob | null {
   const homeSize = parseHomeSize(raw.homeSize);
   const guestTier = parseGuestTier(raw.guestTier);
   const requestedGuestTier = parseGuestTier(raw.requestedGuestTier);
+  const guestCount = parseGuestCount(raw.guestCount);
+  const guestPhrase = raw.guestPhrase === null || raw.guestPhrase === undefined ? null : sentence(raw.guestPhrase);
+  const intakeCheck = parseIntakeCheck(raw.intakeCheck);
   const addOnIds = parseAddOnIds(raw.addOns);
   const photos = parsePhotos(raw.photos);
   const quote = parseQuote(raw.quote);
@@ -59,6 +62,9 @@ export function parseCustomerJob(input: unknown): CustomerJob | null {
     !homeSize ||
     !guestTier ||
     !requestedGuestTier ||
+    (raw.guestCount !== null && raw.guestCount !== undefined && guestCount === null) ||
+    (raw.guestPhrase !== null && raw.guestPhrase !== undefined && !guestPhrase) ||
+    !intakeCheck ||
     !addOnIds ||
     !photos ||
     !quote ||
@@ -85,6 +91,9 @@ export function parseCustomerJob(input: unknown): CustomerJob | null {
     homeSize,
     guestTier,
     requestedGuestTier,
+    guestCount,
+    guestPhrase,
+    intakeCheck,
     addOnIds,
     photos,
     quote,
@@ -197,6 +206,28 @@ function parseDispatchPhone(value: unknown): string | null {
 function parsePhone(value: unknown): string | null {
   if (value === null || value === undefined || value === "") return null;
   return shortText(value, 40);
+}
+
+function parseGuestCount(value: unknown): number | null {
+  if (value === null || value === undefined) return null;
+  return wholeNumber(value, 0, 10_000);
+}
+
+function parseIntakeCheck(value: unknown): IntakeCheck | null {
+  switch (value) {
+    case undefined:
+      return "demo";
+    case "waiting":
+      return "waiting";
+    case "checked":
+      return "checked";
+    case "local":
+      return "local";
+    case "demo":
+      return "demo";
+    default:
+      return null;
+  }
 }
 
 function parseStatus(value: unknown): CustomerStatus | null {

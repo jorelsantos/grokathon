@@ -106,6 +106,23 @@ export type Payout = {
 
 export type AutomationStatus = "grok" | "waiting" | "local_fallback" | "not_wired";
 
+export type IntakeCheck = "waiting" | "checked" | "local" | "demo";
+
+export function intakeCheckFor(status: AutomationStatus): IntakeCheck {
+  switch (status) {
+    case "waiting":
+      return "waiting";
+    case "grok":
+      return "checked";
+    case "local_fallback":
+      return "local";
+    case "not_wired":
+      return "demo";
+    default:
+      return assertNever(status);
+  }
+}
+
 export type JobAutomation = {
   intake: AutomationStatus;
   dispatch: AutomationStatus;

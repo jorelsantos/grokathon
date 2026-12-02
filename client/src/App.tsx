@@ -3,7 +3,6 @@ import { InquiryScreen } from "./customer/InquiryScreen.tsx";
 import { QuoteScreen } from "./customer/QuoteScreen.tsx";
 import { TrackScreen } from "./customer/TrackScreen.tsx";
 import { PinIcon } from "./customer/icons.tsx";
-import { CrewBoard } from "./ops/CrewBoard.tsx";
 import { OpsBoard } from "./ops/OpsBoard.tsx";
 import { routeFromPath } from "./route.ts";
 
@@ -17,6 +16,13 @@ export function App() {
     return () => window.removeEventListener("popstate", onPop);
   }, []);
 
+  useEffect(() => {
+    const current = window.location.pathname.replace(/\/+$/, "") || "/";
+    if (current !== "/crew") return;
+    window.history.replaceState({}, "", "/ops");
+    setPath("/ops");
+  }, [path]);
+
   function go(next: string) {
     const url = new URL(next, window.location.origin);
     window.history.pushState({}, "", `${url.pathname}${url.search}`);
@@ -25,7 +31,7 @@ export function App() {
 
   return (
     <>
-      {route.name === "ops" || route.name === "crew" ? null : (
+      {route.name === "ops" ? null : (
         <header className="nav">
           <a
             className="wm"
@@ -46,17 +52,6 @@ export function App() {
               </span>
               <a
                 className="nav-link"
-                href="/crew"
-                onClick={(event) => {
-                  if (modifiedClick(event)) return;
-                  event.preventDefault();
-                  go("/crew");
-                }}
-              >
-                Crew
-              </a>
-              <a
-                className="nav-link"
                 href="/ops"
                 onClick={(event) => {
                   if (modifiedClick(event)) return;
@@ -74,7 +69,6 @@ export function App() {
       {route.name === "quote" ? <QuoteScreen jobId={route.jobId} go={go} /> : null}
       {route.name === "track" ? <TrackScreen jobId={route.jobId} go={go} /> : null}
       {route.name === "ops" ? <OpsBoard go={go} /> : null}
-      {route.name === "crew" ? <CrewBoard go={go} /> : null}
     </>
   );
 }

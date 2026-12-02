@@ -6,6 +6,7 @@ import {
   benchRoster,
   homeHint,
   homeLabel,
+  intakeCheckFor,
   jobStatus,
   reviewReasonText,
   type DemoState,
@@ -80,6 +81,7 @@ export function customerJob(state: DemoState, job: Job) {
     guestTier: job.guestTier,
     requestedGuestTier: job.requestedGuestTier,
     guestCount: job.guestCount,
+    guestPhrase: job.guestPhrase,
     addOns: addOnView(job),
     suggestedAddOns: job.suggestedAddOns,
     hasPhotos: job.hasPhotos,
@@ -98,6 +100,7 @@ export function customerJob(state: DemoState, job: Job) {
     updates: job.updates.map((update) => ({ at: update.at, label: update.label, text: update.text })),
     dispatchPhone: state.dispatchPhone,
     checkedByGrok: job.automation.intake === "grok" || job.automation.dispatch === "grok",
+    intakeCheck: intakeCheckFor(job.automation.intake),
   };
 }
 

@@ -275,6 +275,10 @@ export function createApp(overrides: AppOverrides = {}) {
     res.json(board());
   });
 
+  app.get(["/crew", "/crew/"], (_req, res) => {
+    res.redirect(302, "/ops");
+  });
+
   const clientDir =
     staticDir === undefined ? path.resolve(process.cwd(), "dist/client") : staticDir;
   if (clientDir && fs.existsSync(path.join(clientDir, "index.html"))) {

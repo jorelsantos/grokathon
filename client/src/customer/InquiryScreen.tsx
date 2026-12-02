@@ -1,21 +1,25 @@
 import { useState } from "react";
-import { dateLabel, serviceDateChoices, shortDateLabel } from "../../../domain/dates.ts";
+import { checkAddress, confirmLine } from "../../../domain/address.ts";
+import { dateLabel, serviceDateChoices } from "../../../domain/dates.ts";
 import { ADD_ON_IDS, GUEST_TIERS, HOME_SIZES, homeHint, homeLabel, type AddOnId } from "../../../domain/types.ts";
 import { postInquiry } from "./api.ts";
 import { CheckIcon, ChevronIcon, UpIcon } from "./icons.tsx";
 import {
+  APARTMENT_DEMO_LABEL,
   ARRIVALS,
+  FRAT_DEMO_LABEL,
   INCLUDED_LINE,
-  SAMPLE_LABEL,
   addOnDetail,
   addOnSummary,
+  apartmentDemo,
   emptyDraft,
+  fratDemo,
   guestLabel,
+  guestTierHint,
   inquiryGap,
   mentionedAddOns,
   recallDraft,
   rememberDraft,
-  sampleDraft,
   selectedAddOns,
   toWire,
   toggleMode,
@@ -33,6 +37,8 @@ export function InquiryScreen({ go }: InquiryScreenProps) {
   const mentioned = mentionedAddOns(draft.note);
   const hint = draft.homeSize ? homeHint(draft.homeSize) : "";
   const dates = serviceDateChoices(draft.serviceDate, new Date());
+  const address = checkAddress(draft.address);
+  const guestHint = guestTierHint(draft.note, draft.guestTier);
 
   function commit(next: InquiryDraft, openTray = trayOpen) {
     setDraft(next);
@@ -89,16 +95,26 @@ export function InquiryScreen({ go }: InquiryScreenProps) {
             </button>
           </div>
         </div>
-        <button
-          className="sample"
-          type="button"
-          onClick={() => {
-            const next = sampleDraft();
-            commit(next, true);
-          }}
-        >
-          {SAMPLE_LABEL}
-        </button>
+        <div className="samples">
+          <button
+            className="sample"
+            type="button"
+            onClick={() => {
+              commit(fratDemo(), true);
+            }}
+          >
+            {FRAT_DEMO_LABEL}
+          </button>
+          <button
+            className="sample"
+            type="button"
+            onClick={() => {
+              commit(apartmentDemo(), true);
+            }}
+          >
+            {APARTMENT_DEMO_LABEL}
+          </button>
+        </div>
         <div className="quick">
           <div className="row" role="group" aria-label="Home size">
             <span className="l">Home size</span>
@@ -129,6 +145,18 @@ export function InquiryScreen({ go }: InquiryScreenProps) {
               </button>
             ))}
           </div>
+          {guestHint ? (
+            <p className="field-hint">
+              {guestHint.message}{" "}
+              <button
+                className="inline-action"
+                type="button"
+                onClick={() => commit({ ...draft, guestTier: guestHint.tier })}
+              >
+                {guestHint.action}
+              </button>
+            </p>
+          ) : null}
           <div className="row">
             <label className="l" htmlFor="address">
               Address
@@ -138,37 +166,63 @@ export function InquiryScreen({ go }: InquiryScreenProps) {
               className="addr"
               autoComplete="street-address"
               value={draft.address}
-              onChange={(event) => commit({ ...draft, address: event.target.value })}
+              onChange={(event) => commit({ ...draft, address: event.target.value, addressConfirmed: false })}
             />
           </div>
-          <div className="row" role="group" aria-label="Service date">
-            <span className="l">Service date</span>
-            {dates.map((iso) => (
-              <button
-                key={iso}
-                className={draft.serviceDate === iso ? "opt sel" : "opt"}
-                type="button"
-                aria-pressed={draft.serviceDate === iso}
-                aria-label={dateLabel(iso)}
-                onClick={() => commit({ ...draft, serviceDate: iso })}
-              >
-                {shortDateLabel(iso)}
-              </button>
-            ))}
+          {address.ready ? (
+            <button
+              className="confirm-line"
+              type="button"
+              role="checkbox"
+              aria-checked={draft.addressConfirmed}
+              onClick={() => commit({ ...draft, addressConfirmed: !draft.addressConfirmed })}
+            >
+              <span className={draft.addressConfirmed ? "cb on" : "cb"} aria-hidden="true">
+                <CheckIcon />
+              </span>
+              <span>{confirmLine(address.serviceAddress)}</span>
+            </button>
+          ) : draft.address.trim() ? (
+            <p className="field-hint">{address.hint}</p>
+          ) : null}
+          <div className="row">
+            <label className="l" htmlFor="service-date">
+              Service date
+            </label>
+            <select
+              id="service-date"
+              className="pick"
+              value={draft.serviceDate}
+              onChange={(event) => commit({ ...draft, serviceDate: event.target.value })}
+            >
+              {dates.map((iso) => (
+                <option key={iso} value={iso}>
+                  {dateLabel(iso)}
+                </option>
+              ))}
+            </select>
           </div>
-          <div className="row" role="group" aria-label="Arrival">
-            <span className="l">Arrival</span>
-            {ARRIVALS.map((arrival) => (
-              <button
-                key={arrival.id}
-                className={draft.arrivalId === arrival.id ? "opt sel" : "opt"}
-                type="button"
-                aria-pressed={draft.arrivalId === arrival.id}
-                onClick={() => commit({ ...draft, arrivalId: arrival.id })}
-              >
-                {arrival.label}
-              </button>
-            ))}
+          <div className="row">
+            <label className="l" htmlFor="arrival">
+              Arrival
+            </label>
+            <select
+              id="arrival"
+              className="pick"
+              value={draft.arrivalId ?? ""}
+              onChange={(event) => {
+                const value = event.target.value;
+                const arrivalId = ARRIVALS.find((item) => item.id === value)?.id ?? null;
+                commit({ ...draft, arrivalId });
+              }}
+            >
+              <option value="">Choose a window</option>
+              {ARRIVALS.map((arrival) => (
+                <option key={arrival.id} value={arrival.id}>
+                  {arrival.label}
+                </option>
+              ))}
+            </select>
           </div>
         </div>
         <div className={trayOpen ? "tray open" : "tray"}>

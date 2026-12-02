@@ -254,6 +254,12 @@ function higherTier(clicked: GuestTier, parsed: GuestTier | null): { tier: Guest
   return { tier: parsed, bumped: true };
 }
 
+export function notedTierAbove(clicked: GuestTier, count: number | null): GuestTier | null {
+  if (count === null) return null;
+  const raised = higherTier(clicked, tierForCount(count));
+  return raised.bumped ? raised.tier : null;
+}
+
 export function crewNoteFor(note: string, headsUp: readonly HazardId[]): string {
   const parts: string[] = [];
   if (headsUp.includes("broken_glass")) {

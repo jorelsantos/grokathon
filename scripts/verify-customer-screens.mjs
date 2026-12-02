@@ -104,15 +104,18 @@ try {
 
   await page.goto(base, { waitUntil: "networkidle" });
   await page.evaluate(() => document.fonts.ready);
-  await page.getByRole("button", { name: /Try sample/ }).click();
+  await page.getByRole("button", { name: "Demo: 90-guest frat house" }).click();
   await page.getByRole("button", { name: /Dishes & kitchen reset/ }).waitFor({ state: "visible" });
-  await page.getByRole("textbox", { name: "Address" }).waitFor();
+  await page.getByRole("checkbox", { name: "Confirm service address: 814 Hill St, Ann Arbor, MI" }).waitFor();
+  await page.getByRole("button", { name: "Under 25", exact: true }).click();
+  await page.getByText("Your note mentions ~90 guests, which quotes at the 60+ tier.").waitFor();
   await page.waitForTimeout(600);
   await assertClean(page, "Screen 1");
   await page.screenshot({ path: `${artifacts}/spiffy-screen-1-inquiry.png`, fullPage: true });
 
   await page.getByRole("button", { name: "Get instant quote" }).click();
   await page.getByText("Your note mentioned about 90 guests, so we quoted the 60+ tier.").waitFor();
+  await page.getByText("Selected: Under 25 · Note mentions ~90 · Quoted: 60+ tier").waitFor();
   await page.getByText("$648").waitFor();
   await page.getByRole("button", { name: "Continue" }).waitFor();
   await page.waitForTimeout(400);
@@ -141,9 +144,10 @@ try {
   await page.goto(`${base}/`, { waitUntil: "networkidle" });
   await page.getByRole("textbox", { name: /Describe the party/ }).fill("Need the living room picked up after a small get-together.");
   await page.getByRole("textbox", { name: "Address" }).fill("500 Packard St, Ann Arbor");
-  await page.getByRole("button", { name: "Apartment" }).click();
-  await page.getByRole("button", { name: "Under 25" }).click();
-  await page.getByRole("button", { name: "11:00 AM" }).click();
+  await page.getByRole("button", { name: "Apartment", exact: true }).click();
+  await page.getByRole("button", { name: "Under 25", exact: true }).click();
+  await page.getByRole("combobox", { name: "Arrival" }).selectOption({ label: "11:00–11:30 AM" });
+  await page.getByRole("checkbox", { name: /Confirm service address: 500 Packard St, Ann Arbor, MI/ }).click();
   await page.getByRole("button", { name: "Get instant quote" }).click();
   await page.getByLabel("$169 flat price").waitFor();
   if ((await page.getByText(/quoted the/).count()) !== 0) fail("The custom inquiry showed a guest bump.");
@@ -176,7 +180,7 @@ try {
   if (consoleErrors.length > 0) fail(`Console errors:\n${consoleErrors.join("\n")}`);
   const summary = [
     "Screen 1 and Screen 2 passed in headless Chrome.",
-    "Hill St sample showed the 60+ bump and confirmed to /track.",
+    "Hill St demo showed the 60+ bump from the note and confirmed to /track.",
     "Custom Packard inquiry quoted $169 with no bump and confirmed.",
     "Customer calls did not include /api/state, crew pay, or a callback token.",
     "Ops roster and Reset demo still answer.",

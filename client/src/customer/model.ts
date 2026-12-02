@@ -1,5 +1,6 @@
+import { ADDRESS_CONFIRM_HINT, checkAddress } from "../../../domain/address.ts";
 import { defaultServiceDate, isServiceDate } from "../../../domain/dates.ts";
-import { parseGuestTier, parseHomeSize, parseNote, reviewFor } from "../../../domain/intake.ts";
+import { notedTierAbove, parseGuestTier, parseHomeSize, parseNote, reviewFor } from "../../../domain/intake.ts";
 import { formatHours, formatPrice } from "../../../domain/money.ts";
 import { addOnRate, priceQuote } from "../../../domain/rateCard.ts";
 import {
@@ -13,6 +14,7 @@ import {
   type AddOnId,
   type GuestTier,
   type HomeSize,
+  type IntakeCheck,
 } from "../../../domain/types.ts";
 
 export type PhotoName = { name: string; contentType: string | null };
@@ -21,10 +23,11 @@ export type AddOnMode = "auto" | "on" | "off";
 export type AddOnModes = Record<AddOnId, AddOnMode>;
 
 export const ARRIVALS = [
-  { id: "9", label: "9:00 AM", preferred: "9:00 AM" },
-  { id: "10", label: "10:00 AM", preferred: "10:00 AM" },
-  { id: "11", label: "11:00 AM", preferred: "11:00 AM" },
-  { id: "12", label: "12:00 PM", preferred: "12:00 PM" },
+  { id: "9", label: "9:00–9:30 AM", preferred: "9:00 AM" },
+  { id: "10", label: "10:00–10:30 AM", preferred: "10:00 AM" },
+  { id: "11", label: "11:00–11:30 AM", preferred: "11:00 AM" },
+  { id: "12", label: "12:00–12:30 PM", preferred: "12:00 PM" },
+  { id: "1", label: "1:00–1:30 PM", preferred: "1:00 PM" },
 ] as const;
 
 export type ArrivalId = (typeof ARRIVALS)[number]["id"];
@@ -32,6 +35,7 @@ export type ArrivalId = (typeof ARRIVALS)[number]["id"];
 export type InquiryDraft = {
   note: string;
   address: string;
+  addressConfirmed: boolean;
   homeSize: HomeSize | null;
   guestTier: GuestTier | null;
   arrivalId: ArrivalId | null;
@@ -62,6 +66,9 @@ export type CustomerJob = {
   homeSize: HomeSize;
   guestTier: GuestTier;
   requestedGuestTier: GuestTier;
+  guestCount: number | null;
+  guestPhrase: string | null;
+  intakeCheck: IntakeCheck;
   addOnIds: AddOnId[];
   photos: PhotoName[];
   quote: {
@@ -92,10 +99,15 @@ export type PriceView = {
 
 export type QuotePhase = "continue" | "confirm";
 
-export const SAMPLE_LABEL = "Try sample: 814 Hill St frat party, ~90 guests, Sunday morning";
+export const FRAT_DEMO_LABEL = "Demo: 90-guest frat house";
+export const APARTMENT_DEMO_LABEL = "Demo: 15-guest apartment";
 
-export const SAMPLE_NOTE =
-  "Throwing a ~90-person house party on Hill St Saturday night. Need Sunday 10am cleanup—some broken glass by the patio and the kitchen is gonna be rough.";
+export const FRAT_NOTE =
+  "House party for about 90 guests at the Hill Street frat. The kitchen is full of dishes, and there is broken glass by the patio.";
+
+export const APARTMENT_NOTE = "Dinner for 15 guests in a one-bedroom on Oakland. Please do the dishes.";
+
+export const SAMPLE_NOTE = FRAT_NOTE;
 
 export const INCLUDED_LINE = `${TRASH_TO_CURB} is included.`;
 
@@ -103,6 +115,52 @@ const DRAFT_KEY = "spiffy-inquiry-draft";
 const PRICE_REVIEW = reviewReasonText("price_over_400");
 const PAUSE_REVIEW = reviewReasonText("pause_hazard");
 const TIMEOUT_REVIEW = reviewReasonText("intake_timeout");
+
+export type GuestTierHint = {
+  tier: GuestTier;
+  message: string;
+  action: string;
+};
+
+export function guestMention(phrase: string | null, count: number): string {
+  if (phrase && /^(about|around|roughly|approximately)\b/i.test(phrase)) return `~${count}`;
+  return String(count);
+}
+
+export function guestTierHint(note: string, selected: GuestTier | null): GuestTierHint | null {
+  if (!selected) return null;
+  const parsed = parseNote(note);
+  const tier = notedTierAbove(selected, parsed.guestCount);
+  if (!tier || parsed.guestCount === null) return null;
+  const mention = guestMention(parsed.guestPhrase, parsed.guestCount);
+  return {
+    tier,
+    message: `Your note mentions ${mention} guests, which quotes at the ${guestLabel(tier)} tier.`,
+    action: `Switch to ${guestLabel(tier)}`,
+  };
+}
+
+export function tierBumpLine(
+  job: Pick<CustomerJob, "requestedGuestTier" | "guestTier" | "guestCount" | "guestPhrase">,
+): string | null {
+  if (job.guestCount === null || job.requestedGuestTier === job.guestTier) return null;
+  const mention = guestMention(job.guestPhrase, job.guestCount);
+  return `Selected: ${guestLabel(job.requestedGuestTier)} · Note mentions ${mention} · Quoted: ${guestLabel(job.guestTier)} tier`;
+}
+
+export function intakeStatusLine(check: IntakeCheck): string | null {
+  switch (check) {
+    case "waiting":
+      return "Grok Bot is checking your note…";
+    case "checked":
+      return "Checked by Grok Bot";
+    case "local":
+    case "demo":
+      return null;
+    default:
+      return assertNever(check);
+  }
+}
 
 export function guestLabel(tier: GuestTier): string {
   switch (tier) {
@@ -125,6 +183,7 @@ export function emptyDraft(): InquiryDraft {
   return {
     note: "",
     address: "",
+    addressConfirmed: false,
     homeSize: null,
     guestTier: null,
     arrivalId: null,
@@ -134,13 +193,28 @@ export function emptyDraft(): InquiryDraft {
   };
 }
 
-export function sampleDraft(): InquiryDraft {
+export function fratDemo(): InquiryDraft {
   return {
-    note: SAMPLE_NOTE,
-    address: "814 Hill St, Ann Arbor",
+    note: FRAT_NOTE,
+    address: "814 Hill St",
+    addressConfirmed: true,
     homeSize: "large_frat",
-    guestTier: "25-60",
+    guestTier: "60+",
     arrivalId: "10",
+    serviceDate: defaultServiceDate(new Date()),
+    modes: emptyModes(),
+    photos: [],
+  };
+}
+
+export function apartmentDemo(): InquiryDraft {
+  return {
+    note: APARTMENT_NOTE,
+    address: "712 Oakland Ave",
+    addressConfirmed: true,
+    homeSize: "apartment",
+    guestTier: "<25",
+    arrivalId: "11",
     serviceDate: defaultServiceDate(new Date()),
     modes: emptyModes(),
     photos: [],
@@ -199,7 +273,9 @@ export function inquiryGap(draft: InquiryDraft): string | null {
   if (!draft.note.trim()) return "Describe the place and the party.";
   if (!draft.homeSize) return "Choose a home size.";
   if (!draft.guestTier) return "Choose a guest count.";
-  if (!draft.address.trim()) return "Add the address.";
+  const address = checkAddress(draft.address);
+  if (!address.ready) return address.hint;
+  if (!draft.addressConfirmed) return ADDRESS_CONFIRM_HINT;
   if (!isServiceDate(draft.serviceDate)) return "Choose a service date.";
   if (!draft.arrivalId) return "Choose an arrival time.";
   return null;
@@ -208,7 +284,8 @@ export function inquiryGap(draft: InquiryDraft): string | null {
 export function toWire(draft: InquiryDraft): InquiryWire | null {
   if (inquiryGap(draft) || !draft.homeSize || !draft.guestTier || !draft.arrivalId) return null;
   const arrival = ARRIVALS.find((item) => item.id === draft.arrivalId);
-  if (!arrival) return null;
+  const address = checkAddress(draft.address);
+  if (!arrival || !address.ready) return null;
   const photos = draft.photos.map((photo) => ({ ...photo }));
   return {
     note: draft.note.trim(),
@@ -217,7 +294,7 @@ export function toWire(draft: InquiryDraft): InquiryWire | null {
     addOns: selectedAddOns(draft.note, draft.modes),
     photos,
     hasPhotos: photos.length > 0,
-    address: draft.address.trim(),
+    address: address.serviceAddress,
     preferredWindow: arrival.preferred,
     serviceDate: draft.serviceDate,
   };
@@ -237,7 +314,7 @@ export function appendPhotos(current: readonly PhotoName[], incoming: readonly {
 
 export function matchArrival(text: string): ArrivalId | null {
   for (const arrival of ARRIVALS) {
-    if (text.includes(arrival.label)) return arrival.id;
+    if (text.includes(arrival.label) || text.includes(arrival.preferred)) return arrival.id;
   }
   const start = text.match(/(\d{1,2}:\d{2})/);
   const suffix = text.match(/\b(AM|PM)\b/i);
@@ -261,6 +338,7 @@ export function draftFromJob(job: CustomerJob, addOnIds: readonly AddOnId[]): In
   return {
     note: job.note,
     address: job.address,
+    addressConfirmed: checkAddress(job.address).ready,
     homeSize: job.homeSize,
     guestTier: job.requestedGuestTier,
     arrivalId: matchArrival(job.whenLabel) ?? matchArrival(job.arrivalWindow),
@@ -518,6 +596,7 @@ function parseArrivalId(value: unknown): ArrivalId | null {
     case "10":
     case "11":
     case "12":
+    case "1":
       return value;
     default:
       return null;
@@ -540,6 +619,7 @@ function parseDraft(value: unknown): InquiryDraft | null {
   const raw = value as Record<string, unknown>;
   if (typeof raw.note !== "string" || raw.note.length > 2000) return null;
   if (typeof raw.address !== "string" || raw.address.length > 200) return null;
+  const addressConfirmed = raw.addressConfirmed === true;
   const homeSize = raw.homeSize === null ? null : parseHomeSize(raw.homeSize);
   if (raw.homeSize !== null && !homeSize) return null;
   const guestTier = raw.guestTier === null ? null : parseGuestTier(raw.guestTier);
@@ -565,5 +645,15 @@ function parseDraft(value: unknown): InquiryDraft | null {
     if (photo.contentType !== null && (typeof photo.contentType !== "string" || photo.contentType.length > 80)) return null;
     photos.push({ name: photo.name, contentType: photo.contentType });
   }
-  return { note: raw.note, address: raw.address, homeSize, guestTier, arrivalId, serviceDate, modes, photos };
+  return {
+    note: raw.note,
+    address: raw.address,
+    addressConfirmed,
+    homeSize,
+    guestTier,
+    arrivalId,
+    serviceDate,
+    modes,
+    photos,
+  };
 }

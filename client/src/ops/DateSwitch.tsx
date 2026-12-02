@@ -9,18 +9,22 @@ type DateSwitchProps = {
 export function DateSwitch({ dates, selected, onChoose }: DateSwitchProps) {
   if (dates.length === 0) return null;
   return (
-    <div className="dates" role="group" aria-label="Service date">
-      {dates.map((day) => (
-        <button
-          key={day.date}
-          className={day.date === selected ? "day sel" : "day"}
-          type="button"
-          aria-pressed={day.date === selected}
-          onClick={() => onChoose(day.date)}
-        >
-          {day.label}
-        </button>
-      ))}
+    <div className="dates">
+      <label className="l" htmlFor="ops-date">
+        Service date
+      </label>
+      <select
+        id="ops-date"
+        className="pick"
+        value={selected}
+        onChange={(event) => onChoose(event.target.value)}
+      >
+        {dates.map((day) => (
+          <option key={day.date} value={day.date}>
+            {day.label}
+          </option>
+        ))}
+      </select>
     </div>
   );
 }

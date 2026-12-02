@@ -1,26 +1,36 @@
 import { describe, expect, it } from "vitest";
 
+import { ANCHOR_SERVICE_DATE, SERVICE_DATE_COUNT, defaultServiceDate, serviceDatesFrom } from "../domain/dates.ts";
 import { CANCEL_POLICY } from "../domain/types.ts";
 import { parseCustomerJob } from "../client/src/customer/api.ts";
 import {
+  APARTMENT_DEMO_LABEL,
+  APARTMENT_NOTE,
+  ARRIVALS,
+  FRAT_DEMO_LABEL,
+  FRAT_NOTE,
   SAMPLE_NOTE,
   appendPhotos,
+  apartmentDemo,
+  bookingFacts,
+  companionLine,
   crewLine,
+  dialHref,
   displayQuote,
   draftFromJob,
+  fratDemo,
   guestLabel,
+  guestTierHint,
   homeGuestLine,
   inquiryFromJob,
   inquiryGap,
+  intakeStatusLine,
   nextQuotePhase,
-  bookingFacts,
-  companionLine,
-  dialHref,
   noticeLines,
   preferredWindowFromJob,
   rollCents,
-  sampleDraft,
   selectedAddOns,
+  tierBumpLine,
   toWire,
   toggleMode,
   trackHeadline,
@@ -28,6 +38,7 @@ import {
   whenLine,
   type CustomerJob,
 } from "../client/src/customer/model.ts";
+import { checkAddress, confirmLine } from "../domain/address.ts";
 import { routeFromPath } from "../client/src/route.ts";
 
 function job(overrides: Partial<CustomerJob> = {}): CustomerJob {
@@ -39,6 +50,9 @@ function job(overrides: Partial<CustomerJob> = {}): CustomerJob {
     homeSize: "large_frat",
     guestTier: "60+",
     requestedGuestTier: "25-60",
+    guestCount: 90,
+    guestPhrase: "about 90 guests",
+    intakeCheck: "demo",
     addOnIds: ["dishes_kitchen"],
     photos: [],
     quote: {
@@ -72,7 +86,8 @@ describe("routes", () => {
   it("maps the customer and ops paths", () => {
     expect(routeFromPath("/")).toEqual({ name: "inquiry" });
     expect(routeFromPath("/ops")).toEqual({ name: "ops" });
-    expect(routeFromPath("/crew")).toEqual({ name: "crew" });
+    expect(routeFromPath("/crew")).toEqual({ name: "ops" });
+    expect(routeFromPath("/crew/")).toEqual({ name: "ops" });
     expect(routeFromPath("/quote/job_abc/")).toEqual({ name: "quote", jobId: "job_abc" });
     expect(routeFromPath("/track/job%20a")).toEqual({ name: "track", jobId: "job a" });
     expect(routeFromPath("/missing")).toEqual({ name: "inquiry" });
@@ -81,28 +96,108 @@ describe("routes", () => {
 
 describe("inquiry draft", () => {
   it("fills the Hill St sample and suggests the kitchen add-on", () => {
-    const draft = sampleDraft();
+    const draft = fratDemo();
+    expect(FRAT_DEMO_LABEL).toBe("Demo: 90-guest frat house");
     expect(inquiryGap(draft)).toBeNull();
-    expect(draft.address).toBe("814 Hill St, Ann Arbor");
+    expect(draft.note).toBe(FRAT_NOTE);
+    expect(draft.address).toBe("814 Hill St");
     expect(draft.homeSize).toBe("large_frat");
-    expect(draft.guestTier).toBe("25-60");
+    expect(draft.guestTier).toBe("60+");
     expect(draft.arrivalId).toBe("10");
+    expect(draft.serviceDate).toBe(defaultServiceDate(new Date()));
     expect(selectedAddOns(draft.note, draft.modes)).toEqual(["dishes_kitchen"]);
     expect(toWire(draft)?.preferredWindow).toBe("10:00 AM");
+    expect(toWire(draft)?.address).toBe("814 Hill St, Ann Arbor, MI");
     expect(toWire(draft)?.addOns).toEqual(["dishes_kitchen"]);
+    expect(guestTierHint(draft.note, draft.guestTier)).toBeNull();
+  });
+
+  it("fills the Oakland apartment demo with dishes and 15 guests", () => {
+    const draft = apartmentDemo();
+    expect(APARTMENT_DEMO_LABEL).toBe("Demo: 15-guest apartment");
+    expect(draft.note).toBe(APARTMENT_NOTE);
+    expect(draft.homeSize).toBe("apartment");
+    expect(draft.guestTier).toBe("<25");
+    expect(draft.address).toBe("712 Oakland Ave");
+    expect(selectedAddOns(draft.note, draft.modes)).toEqual(["dishes_kitchen"]);
+    expect(toWire(draft)?.address).toBe("712 Oakland Ave, Ann Arbor, MI");
+    expect(guestTierHint(draft.note, draft.guestTier)).toBeNull();
   });
 
   it("keeps an add-on off after the customer clears it", () => {
-    const draft = sampleDraft();
+    const draft = fratDemo();
     const modes = toggleMode(draft.note, draft.modes, "dishes_kitchen");
     expect(selectedAddOns(draft.note, modes)).toEqual([]);
     expect(selectedAddOns(`${draft.note} kitchen`, modes)).toEqual([]);
   });
 
   it("names the first missing field", () => {
-    expect(inquiryGap(sampleDraft())).toBeNull();
-    expect(inquiryGap({ ...sampleDraft(), note: "  " })).toBe("Describe the place and the party.");
-    expect(inquiryGap({ ...sampleDraft(), address: "" })).toBe("Add the address.");
+    expect(inquiryGap(fratDemo())).toBeNull();
+    expect(inquiryGap({ ...fratDemo(), note: "  " })).toBe("Describe the place and the party.");
+    expect(inquiryGap({ ...fratDemo(), address: "" })).toBe("Add a street number and a street name.");
+    expect(inquiryGap({ ...fratDemo(), address: "Oakland Ave" })).toBe("Add a street number and a street name.");
+    expect(inquiryGap({ ...fratDemo(), addressConfirmed: false })).toBe("Confirm the service address.");
+    expect(toWire({ ...fratDemo(), addressConfirmed: false })).toBeNull();
+  });
+
+  it("confirms a street and appends Ann Arbor when the city is missing", () => {
+    expect(checkAddress("712")).toEqual({ ready: false, hint: "Add a street number and a street name." });
+    expect(checkAddress("712 Oakland Ave")).toEqual({
+      ready: true,
+      serviceAddress: "712 Oakland Ave, Ann Arbor, MI",
+    });
+    expect(confirmLine("712 Oakland Ave, Ann Arbor, MI")).toBe("Confirm service address: 712 Oakland Ave, Ann Arbor, MI");
+    expect(checkAddress("814 Hill St, Ann Arbor")).toEqual({
+      ready: true,
+      serviceAddress: "814 Hill St, Ann Arbor, MI",
+    });
+    expect(checkAddress("500 Packard St, Ann Arbor, MI")).toEqual({
+      ready: true,
+      serviceAddress: "500 Packard St, Ann Arbor, MI",
+    });
+  });
+
+  it("offers the next 14 days and keeps Sunday Dec 6 while it is inside that window", () => {
+    const now = new Date("2026-12-02T16:00:00.000Z");
+    const dates = serviceDatesFrom(now);
+    expect(SERVICE_DATE_COUNT).toBe(14);
+    expect(dates).toHaveLength(14);
+    expect(dates[0]).toBe("2026-12-02");
+    expect(dates[13]).toBe("2026-12-15");
+    expect(defaultServiceDate(now)).toBe(ANCHOR_SERVICE_DATE);
+    expect(ARRIVALS.map((item) => item.label)).toEqual([
+      "9:00–9:30 AM",
+      "10:00–10:30 AM",
+      "11:00–11:30 AM",
+      "12:00–12:30 PM",
+      "1:00–1:30 PM",
+    ]);
+    expect(ARRIVALS.map((item) => item.preferred)).toEqual(["9:00 AM", "10:00 AM", "11:00 AM", "12:00 PM", "1:00 PM"]);
+  });
+
+  it("shows a switch when the note is a higher guest tier than the bubble", () => {
+    const hint = guestTierHint(FRAT_NOTE, "<25");
+    expect(hint).toEqual({
+      tier: "60+",
+      message: "Your note mentions ~90 guests, which quotes at the 60+ tier.",
+      action: "Switch to 60+",
+    });
+    expect(guestTierHint(FRAT_NOTE, "60+")).toBeNull();
+    expect(guestTierHint("Dinner for 15 guests.", "<25")).toBeNull();
+    expect(
+      tierBumpLine({
+        requestedGuestTier: "<25",
+        guestTier: "60+",
+        guestCount: 90,
+        guestPhrase: "about 90 guests",
+      }),
+    ).toBe("Selected: Under 25 · Note mentions ~90 · Quoted: 60+ tier");
+    expect(tierBumpLine(job())).toBe("Selected: 25–60 · Note mentions ~90 · Quoted: 60+ tier");
+    expect(tierBumpLine({ ...job(), requestedGuestTier: "60+" })).toBeNull();
+    expect(intakeStatusLine("waiting")).toBe("Grok Bot is checking your note…");
+    expect(intakeStatusLine("checked")).toBe("Checked by Grok Bot");
+    expect(intakeStatusLine("demo")).toBeNull();
+    expect(intakeStatusLine("local")).toBeNull();
   });
 
   it("stores photo names and skips file contents", () => {

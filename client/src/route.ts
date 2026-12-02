@@ -1,7 +1,6 @@
 export type Screen =
   | { name: "inquiry" }
   | { name: "ops" }
-  | { name: "crew" }
   | { name: "quote"; jobId: string }
   | { name: "track"; jobId: string };
 
@@ -9,8 +8,7 @@ export function routeFromPath(input: string): Screen {
   const withoutHash = input.split("#")[0] ?? "/";
   const pathOnly = withoutHash.split("?")[0] ?? "/";
   const path = pathOnly.length > 1 && pathOnly.endsWith("/") ? pathOnly.slice(0, -1) : pathOnly;
-  if (path === "/ops") return { name: "ops" };
-  if (path === "/crew") return { name: "crew" };
+  if (path === "/ops" || path === "/crew") return { name: "ops" };
   const quote = /^\/quote\/([^/]+)$/.exec(path);
   const quoteId = quote?.[1];
   if (quoteId) return { name: "quote", jobId: decodeURIComponent(quoteId) };

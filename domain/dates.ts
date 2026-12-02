@@ -1,5 +1,5 @@
 export const ANCHOR_SERVICE_DATE = "2026-12-06";
-export const SERVICE_DATE_COUNT = 7;
+export const SERVICE_DATE_COUNT = 14;
 
 const DATE_RE = /^(\d{4})-(\d{2})-(\d{2})$/;
 

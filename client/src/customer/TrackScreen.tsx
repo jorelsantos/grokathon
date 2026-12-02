@@ -98,13 +98,27 @@ export function TrackScreen({ jobId, go }: TrackScreenProps) {
             ) : null}
           </div>
           <ol className="steps">
-            {TRACK_STEPS.map((label, index) => (
-              <li key={label} className={index === step ? "on" : undefined} aria-current={index === step ? "step" : undefined}>
-                {label}
-              </li>
-            ))}
+            {TRACK_STEPS.map((label, index) => {
+              const complete = index < step || job.status === "done";
+              const current = index === step;
+              return (
+                <li
+                  key={label}
+                  className={current ? "on" : complete ? "done" : undefined}
+                  aria-current={current ? "step" : undefined}
+                >
+                  {complete ? (
+                    <span className="mark" aria-hidden="true">
+                      ✓
+                    </span>
+                  ) : null}
+                  {label}
+                </li>
+              );
+            })}
           </ol>
         </div>
+        {job.status === "confirmed" ? <p className="live-sub">Waiting for Grok Bot crew assignment…</p> : null}
         {lead ? (
           <div className="crew-row">
             <div>

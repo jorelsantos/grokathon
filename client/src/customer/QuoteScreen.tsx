@@ -11,12 +11,14 @@ import {
   forgetDraft,
   homeGuestLine,
   inquiryFromJob,
+  intakeStatusLine,
   nextQuotePhase,
   noticeLines,
   policyText,
   rememberDraft,
   rollCents,
   sameAddOns,
+  tierBumpLine,
   whenLine,
   type QuotePhase,
 } from "./model.ts";
@@ -24,8 +26,11 @@ import { useCustomerJob } from "./useJob.ts";
 
 type QuoteScreenProps = { jobId: string; go: (path: string) => void };
 
+const QUOTE_POLL_MS = 3000;
+
 export function QuoteScreen({ jobId, go }: QuoteScreenProps) {
-  const loaded = useCustomerJob(jobId);
+  const [followIntake, setFollowIntake] = useState(false);
+  const loaded = useCustomerJob(jobId, followIntake ? QUOTE_POLL_MS : false);
   const [phase, setPhase] = useState<QuotePhase>("continue");
   const [accepted, setAccepted] = useState(true);
   const [addOns, setAddOns] = useState<AddOnId[] | null>(null);
@@ -41,7 +46,12 @@ export function QuoteScreen({ jobId, go }: QuoteScreenProps) {
     setAddOns(null);
     setError("");
     setPending(false);
+    setFollowIntake(false);
   }, [jobId]);
+
+  useEffect(() => {
+    setFollowIntake(loaded.job?.intakeCheck === "waiting");
+  }, [loaded.job]);
 
   useEffect(() => {
     if (job && addOns === null) setAddOns(job.addOnIds);
@@ -70,6 +80,8 @@ export function QuoteScreen({ jobId, go }: QuoteScreenProps) {
   const booking = job;
   const price = displayQuote(booking, selected);
   const notices = noticeLines(booking, price.totalCents);
+  const guests = tierBumpLine(booking);
+  const intakeLine = intakeStatusLine(booking.intakeCheck);
 
   function edit() {
     rememberDraft(draftFromJob(booking, selected));
@@ -128,8 +140,10 @@ export function QuoteScreen({ jobId, go }: QuoteScreenProps) {
           Edit details
         </button>
         <h1 className="title">Review your booking</h1>
+        {intakeLine ? <p className="intake-status">{intakeLine}</p> : null}
         <Detail label="Where" value={booking.address || "Ann Arbor"} />
         <Detail label="Home" value={homeGuestLine(booking.homeSize, booking.guestTier)} />
+        {guests ? <Detail label="Guests" value={guests} /> : null}
         <Detail label="When" value={whenLine(booking)} />
         <Detail label="Crew" value={crewLine(price.cleanerCount, price.durationMinutes)} />
         <div className="sec">Add-ons</div>

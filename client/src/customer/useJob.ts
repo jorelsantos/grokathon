@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 import { getJob } from "./api.ts";
 import type { CustomerJob } from "./model.ts";
 
-const LIVE_MS = 2000;
+const TRACK_POLL_MS = 2000;
 
 export function useCustomerJob(
   id: string,
-  live = false,
+  live: boolean | number = false,
 ): {
   job: CustomerJob | null;
   missing: boolean;
@@ -17,6 +17,7 @@ export function useCustomerJob(
   const [job, setJob] = useState<CustomerJob | null>(null);
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState("");
+  const interval = live === true ? TRACK_POLL_MS : typeof live === "number" ? live : 0;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -40,7 +41,7 @@ export function useCustomerJob(
   }, [id, attempt]);
 
   useEffect(() => {
-    if (!live) return;
+    if (interval <= 0) return;
     let ignore = false;
     const pull = () => {
       if (document.visibilityState === "hidden") return;
@@ -49,7 +50,7 @@ export function useCustomerJob(
         setJob(result.job);
       });
     };
-    const timer = window.setInterval(pull, LIVE_MS);
+    const timer = window.setInterval(pull, interval);
     window.addEventListener("focus", pull);
     document.addEventListener("visibilitychange", pull);
     return () => {
@@ -58,7 +59,7 @@ export function useCustomerJob(
       window.removeEventListener("focus", pull);
       document.removeEventListener("visibilitychange", pull);
     };
-  }, [id, live]);
+  }, [id, interval]);
 
   return { job, missing, error, reload: () => setAttempt((value) => value + 1) };
 }

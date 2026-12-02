@@ -21,7 +21,7 @@ npm run build
 npm start
 ```
 
-`npm start` listens on `0.0.0.0` and `PORT`. When `PORT` is unset, it uses 3000. The process serves `/api` and the built pages. Opening `/ops`, `/crew`, `/quote/:id`, or `/track/:id` directly loads the app.
+`npm start` listens on `0.0.0.0` and `PORT`. When `PORT` is unset, it uses 3000. The process serves `/api` and the built pages. Opening `/ops`, `/quote/:id`, or `/track/:id` directly loads the app. `/crew` redirects to `/ops`.
 
 Node 20 or newer is required.
 
@@ -31,7 +31,7 @@ Spiffy has two interfaces and one Express server.
 
 Customers use `/`, `/quote/:id`, and `/track/:id`. Those pages call `POST /api/inquiries`, `GET /api/jobs/:id`, and `POST /api/jobs/:id/confirm`. A customer response has the price, the arrival window, and the crew names. It leaves out crew pay, the callback token, and the webhook secrets.
 
-Operators use `/ops`. The shift lead uses `/crew`. Those pages call `GET /api/state`, `POST /api/jobs/:id/review`, `POST /api/jobs/:id/simulate-drop`, `POST /api/jobs/:id/progress`, and `POST /api/demo/reset`. An ops response adds crew pay, the route note, and the roster for one service date.
+Employees use `/ops`. That page calls `GET /api/state`, `POST /api/jobs/:id/review`, `POST /api/jobs/:id/simulate-drop`, `POST /api/jobs/:id/progress`, and `POST /api/demo/reset`. An ops response adds crew pay, the route note, and the roster for one service date. A dispatched card shows the route note, the supplies, the 60 percent crew split, and **On my way** / **Done**.
 
 `OPS_PASSCODE` is an environment variable. Leave it unset and the ops routes stay open. Local dev and the tests leave it unset. Set it and those five ops routes require a matching `X-Ops-Passcode` header. The comparison is timing-safe. A missing or wrong code returns 401. Health, inquiries, job reads, confirm, and the `/quote` and `/dispatch` callback routes stay open.
 
@@ -39,11 +39,10 @@ Each job stores its own `serviceDate`. December 6 keeps the seeded Sunday roster
 
 ## Try the screens
 
-1. Inquiry, at `/`. Click **Try sample** to fill the Hill St party, then **Get instant quote**.
-2. Quote. The note says about 90 guests, so the price is **$648**. Turn on **Inside fridge** to add **$39** (**$687**). Turn it off to return to **$648**. **Continue** changes to **Confirm booking**.
-3. Tracker, at `/track/:id`. It shows the arrival window and, once a crew is assigned, who is coming.
-4. Operations, at `/ops`. Sunday, Dec 6 starts with one job at 814 Hill St. Maya leads John and Dre. Priya, Sam, and Marcus are on the bench. **Approve & dispatch** sends that job. **On my way** and **Done** move a dispatched job through the last two tracker steps. **Simulate drop** replaces John with Priya and keeps **10:00–10:30 AM**. **Customer tracker** opens the tracker, which then says **With Dre & Priya**. The date switcher shows another day's roster. **Reset demo** puts Maya, John, and Dre back on Hill St and returns Priya, Sam, and Marcus to the bench.
-5. Crew, at `/crew`. The shift lead sees dispatched jobs for the selected date, with the address, arrival window, route note, supplies, and crew pay. **On my way** and **Done** call the same progress route as the ops board.
+1. Inquiry, at `/`. Click **Demo: 90-guest frat house** or **Demo: 15-guest apartment**. Confirm the service address, then **Get instant quote**. The service date menu lists the next 14 days and starts on Sunday, Dec 6. Arrival runs from **9:00–9:30 AM** through **1:00–1:30 PM**.
+2. Quote. The consistent Hill St demo is **$648**. If the note names more guests than the selected tier, the page says which tier was selected, what the note mentioned, and which tier was quoted. Turn on **Inside fridge** to add **$39** (**$687**). Turn it off to return to **$648**. **Continue** changes to **Confirm booking**. While Grok Bot is still reading the note, the page says **Grok Bot is checking your note…** and then **Checked by Grok Bot**.
+3. Tracker, at `/track/:id`. It keeps four steps: Confirmed, Dispatched, On the way, and Done. Finished steps show a check. Before dispatch, a confirmed booking says **Waiting for Grok Bot crew assignment…**.
+4. Operations, at `/ops`. Sunday, Dec 6 starts with one job at 814 Hill St. Maya leads John and Dre. Priya, Sam, and Marcus are on the bench. **Approve & dispatch** sends that job. The card then shows the route, the supplies, and the crew pay. **On my way** and **Done** move a dispatched job through the last two tracker steps. **Simulate drop** replaces John with Priya and keeps **10:00–10:30 AM**. **Customer tracker** opens the tracker, which then says **With Dre & Priya**. The date menu shows another day's roster. **Reset demo** puts Maya, John, and Dre back on Hill St and returns Priya, Sam, and Marcus to the bench.
 
 A small apartment for 15 guests, with no add-ons, quotes **$169** and books immediately. A large home stays in review until someone clicks **Approve & dispatch**. With the webhooks unset, that review does not take cleaners off the bench.
 
