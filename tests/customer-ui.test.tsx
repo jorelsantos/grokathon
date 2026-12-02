@@ -2,7 +2,7 @@
 
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { App } from "../client/src/App.tsx";
@@ -108,7 +108,7 @@ describe("customer screens", () => {
     expect(screen.getByRole("button", { name: "Continue" })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm booking" }));
-    expect(await screen.findByRole("heading", { name: "We have this booking." })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: "Waiting for review" })).toBeTruthy();
     expect(window.location.pathname.startsWith("/track/")).toBe(true);
     expect(document.body.textContent ?? "").not.toContain("callback");
     expect(document.body.textContent ?? "").not.toContain("129.60");
@@ -138,7 +138,7 @@ describe("customer screens", () => {
     expect(screen.getByText("1 cleaner · about 2.5 hours")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     fireEvent.click(screen.getByRole("button", { name: "Confirm booking" }));
-    expect(await screen.findByRole("heading", { name: "You're booked." })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: /Arriving Sunday, 11:00–11:30 AM/ })).toBeTruthy();
     expect(screen.getByText("500 Packard St, Ann Arbor")).toBeTruthy();
     expect(calls.some((url) => url.includes("/api/state"))).toBe(false);
   });
@@ -146,11 +146,127 @@ describe("customer screens", () => {
   it("keeps the Sunday roster on the ops board", async () => {
     window.history.pushState({}, "", "/ops");
     render(<App />);
-    expect(await screen.findByRole("heading", { name: "Sunday crew" })).toBeTruthy();
+    expect(await screen.findByRole("heading", { name: /Needs review/ })).toBeTruthy();
     expect(await screen.findByText("Maya")).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Reset demo" }));
     expect(await screen.findByText("John")).toBeTruthy();
     expect(calls.some((url) => url.includes("/api/demo/reset"))).toBe(true);
     expect(calls.some((url) => url.includes("/api/state"))).toBe(true);
   });
+
+  it("approves Hill St, backfills Priya, and keeps pay off the tracker", async () => {
+    window.history.pushState({}, "", "/ops");
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: /Needs review 1/ })).toBeTruthy();
+    expect(screen.getByText("814 Hill St")).toBeTruthy();
+    expect(screen.getByText(/Large \/ Frat · 60\+ guests · \$648/)).toBeTruthy();
+    expect(screen.getByText("Note says about 90 guests, not 25–60.")).toBeTruthy();
+    expect(screen.getByText("Broken glass by patio")).toBeTruthy();
+    expect(screen.getByText("$129.60 each · $28.80/hr")).toBeTruthy();
+    expect(roster("John")).toContain("Assigned");
+    expect(roster("Priya")).toContain("Bench");
+    expect(roster("Devon")).toContain("Off");
+    expect(screen.getAllByText("Maya").length).toBeGreaterThan(0);
+    expect(document.body.textContent ?? "").not.toContain("callback");
+
+    fireEvent.click(screen.getByRole("button", { name: "Approve & dispatch" }));
+    expect(await screen.findByText("Hill St approved and dispatched.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Approve & dispatch" })).toBeNull();
+    expect(screen.getByRole("heading", { name: /Needs review 0/ })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Simulate drop" }));
+    await waitFor(() => {
+      expect(roster("John")).toContain("Off");
+      expect(roster("Priya")).toContain("Assigned");
+      expect(roster("Priya")).toContain("Hill St");
+      expect(roster("Sam")).toContain("Bench");
+    });
+    expect(screen.getByText("Priya replaced John. Arrival window unchanged.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Simulate drop" })).toBeNull();
+
+    const beforeTrack = calls.length;
+    fireEvent.click(screen.getByRole("link", { name: "Customer tracker" }));
+    expect(await screen.findByRole("heading", { name: /Arriving Sunday, 10:00–10:30 AM/ })).toBeTruthy();
+    expect(screen.getByText("Maya · (734) 555-0194")).toBeTruthy();
+    expect(screen.getByText("With Dre & Priya")).toBeTruthy();
+    expect(screen.getByText("Priya replaced John. Arrival window unchanged.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Call" }).getAttribute("href")).toBe("tel:+17345550194");
+    expect(screen.getByRole("link", { name: "Message" }).getAttribute("href")).toBe("sms:+17345550194");
+    expect(screen.getByRole("link", { name: /Text dispatch/ }).getAttribute("href")).toBe("sms:+17345550100");
+    fireEvent.click(screen.getByRole("button", { name: "Reschedule or cancel" }));
+    expect(screen.getByText(/Free cancellation up to 24 hours/)).toBeTruthy();
+    const trackerText = document.body.textContent ?? "";
+    expect(trackerText).not.toContain("129.60");
+    expect(trackerText).not.toContain("28.80");
+    expect(trackerText).not.toContain("callback");
+    expect(calls.slice(beforeTrack).some((url) => url.includes("/api/state"))).toBe(false);
+    expect(calls.slice(beforeTrack).some((url) => url.includes("/api/jobs/job_hill_st"))).toBe(true);
+
+    window.history.pushState({}, "", "/ops");
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    fireEvent.click(await screen.findByRole("button", { name: "Reset demo" }));
+    await waitFor(() => {
+      expect(roster("John")).toContain("Assigned");
+      expect(roster("Priya")).toContain("Bench");
+    });
+    expect(roster("Maya")).toContain("Assigned");
+    expect(roster("Dre")).toContain("Assigned");
+  });
+
+  it("holds a job without dispatching it", async () => {
+    window.history.pushState({}, "", "/ops");
+    render(<App />);
+    fireEvent.click(await screen.findByRole("button", { name: "Hold" }));
+    expect(await screen.findByText("On hold")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: /Needs review 0/ })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Approve & dispatch" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Hold" })).toBeNull();
+    expect(roster("John")).toContain("Assigned");
+  });
+
+  it("updates the tracker in place when the bench fills in", async () => {
+    window.history.pushState({}, "", "/track/job_hill_st");
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "Waiting for review" })).toBeTruthy();
+    expect(screen.getByText("With John & Dre")).toBeTruthy();
+    expect(screen.getByText("Maya · (734) 555-0194")).toBeTruthy();
+    expect(screen.queryByText("129.60")).toBeNull();
+    const dropped = await nativeFetch(`${base}/api/jobs/job_hill_st/simulate-drop`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ cleanerId: "john" }),
+    });
+    expect(dropped.ok).toBe(true);
+    window.dispatchEvent(new Event("focus"));
+    expect(await screen.findByText("With Dre & Priya")).toBeTruthy();
+    expect(screen.getByText("Priya replaced John. Arrival window unchanged.")).toBeTruthy();
+    expect(screen.getByText("10:00–10:30 AM")).toBeTruthy();
+    expect(screen.queryByText("Loading your booking.")).toBeNull();
+    expect(calls.every((url) => !url.includes("/api/state"))).toBe(true);
+    expect((document.body.textContent ?? "").includes("callback")).toBe(false);
+  });
+
+  it("lists a new inquiry beside the Sunday job", async () => {
+    const created = await nativeFetch(`${base}/api/inquiries`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        note: "Need the living room picked up after a small get-together.",
+        homeSize: "apartment",
+        guestTier: "<25",
+        address: "500 Packard St, Ann Arbor",
+      }),
+    });
+    expect(created.ok).toBe(true);
+    window.history.pushState({}, "", "/ops");
+    render(<App />);
+    expect(await screen.findByText("814 Hill St")).toBeTruthy();
+    expect(screen.getByText("500 Packard St")).toBeTruthy();
+  });
 });
+
+function roster(name: string): string {
+  const row = screen.getByText(name).closest(".roster-row");
+  if (!row) throw new Error(`Missing roster row for ${name}`);
+  return row.textContent ?? "";
+}

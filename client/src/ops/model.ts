@@ -1,0 +1,323 @@
+import { guestLabel, spokenReviewNote, type CustomerStatus } from "../customer/model.ts";
+import { assertNever } from "../../../domain/types.ts";
+import { parseGuestTier } from "../../../domain/intake.ts";
+
+export type SundayStatus = "assigned" | "bench" | "off";
+
+export type RosterRow = {
+  id: string;
+  name: string;
+  sunday: SundayStatus;
+  shortPlace: string | null;
+  pay: { perCleaner: string; hourly: string } | null;
+};
+
+export type BoardJob = {
+  id: string;
+  street: string;
+  status: CustomerStatus;
+  homeLabel: string;
+  guestLabel: string;
+  total: string;
+  arrivalWindow: string;
+  guestReviewNote: string | null;
+  crewNote: string;
+  reviewMessages: string[];
+  supplies: string[];
+  pay: { perCleaner: string; hourly: string };
+  crew: { id: string; name: string; lead: boolean }[];
+  updates: { label: string; text: string }[];
+};
+
+export type OpsBoardView = {
+  serviceDateLabel: string;
+  needsReview: number;
+  roster: RosterRow[];
+  jobs: BoardJob[];
+};
+
+const BACKFILL = "Arrival window unchanged.";
+
+export function reviewActions(status: CustomerStatus): { approve: boolean; hold: boolean } {
+  switch (status) {
+    case "needs_review":
+      return { approve: true, hold: true };
+    case "held":
+      return { approve: true, hold: false };
+    case "quoted":
+    case "confirmed":
+    case "dispatched":
+      return { approve: false, hold: false };
+    default:
+      return assertNever(status);
+  }
+}
+
+export function postureLabel(status: CustomerStatus): string | null {
+  switch (status) {
+    case "quoted":
+      return "Quoted";
+    case "confirmed":
+      return "Confirmed";
+    case "needs_review":
+    case "held":
+    case "dispatched":
+      return null;
+    default:
+      return assertNever(status);
+  }
+}
+
+export function sundayLabel(status: SundayStatus): string {
+  switch (status) {
+    case "assigned":
+      return "Assigned";
+    case "bench":
+      return "Bench";
+    case "off":
+      return "Off";
+    default:
+      return assertNever(status);
+  }
+}
+
+export function dotKind(status: SundayStatus): "a" | "b" | "o" {
+  switch (status) {
+    case "assigned":
+      return "a";
+    case "bench":
+      return "b";
+    case "off":
+      return "o";
+    default:
+      return assertNever(status);
+  }
+}
+
+export function operatorLog(updates: readonly { label: string; text: string }[]): { label: string; text: string }[] {
+  return updates.filter((update) => update.text !== "Booking confirmed.");
+}
+
+export function dropTargetId(job: {
+  crew: readonly { id: string; lead: boolean }[];
+  updates: readonly { text: string }[];
+}): string | null {
+  if (job.updates.some((update) => update.text.includes(BACKFILL))) return null;
+  if (job.crew.length === 0) return null;
+  const john = job.crew.find((person) => person.id === "john");
+  if (john) return john.id;
+  const other = job.crew.find((person) => !person.lead);
+  if (other) return other.id;
+  return job.crew[0]?.id ?? null;
+}
+
+export function parseOpsState(input: unknown): OpsBoardView | null {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const raw = input as Record<string, unknown>;
+  const serviceDateLabel = shortText(raw.serviceDateLabel, 40);
+  const needsReview = wholeNumber(raw.needsReview, 0, 100);
+  const roster = parseRoster(raw.roster);
+  const jobs = parseJobs(raw.jobs);
+  if (!serviceDateLabel || needsReview === null || !roster || !jobs) return null;
+  return { serviceDateLabel, needsReview, roster, jobs };
+}
+
+function parseRoster(value: unknown): RosterRow[] | null {
+  if (!Array.isArray(value) || value.length > 20) return null;
+  const roster: RosterRow[] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const raw = item as Record<string, unknown>;
+    const id = shortText(raw.id, 40);
+    const name = shortText(raw.name, 40);
+    const sunday = parseSunday(raw.sunday);
+    const shortPlace = raw.shortPlace === null ? null : shortText(raw.shortPlace, 80);
+    const pay = raw.pay === null ? null : parsePay(raw.pay);
+    if (!id || !name || !sunday || (raw.shortPlace !== null && !shortPlace) || (raw.pay !== null && !pay)) return null;
+    roster.push({ id, name, sunday, shortPlace, pay });
+  }
+  return roster;
+}
+
+function parseJobs(value: unknown): BoardJob[] | null {
+  if (!Array.isArray(value) || value.length > 40) return null;
+  const jobs: BoardJob[] = [];
+  for (const item of value) {
+    const job = parseJob(item);
+    if (!job) return null;
+    jobs.push(job);
+  }
+  return jobs;
+}
+
+function parseJob(value: unknown): BoardJob | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const raw = value as Record<string, unknown>;
+  const id = shortText(raw.id, 80);
+  const address = bounded(raw.address, 200);
+  const status = parseStatus(raw.status);
+  const homeLabel = shortText(raw.homeLabel, 40);
+  const tier = parseGuestTier(raw.guestTier);
+  const quote = asRecord(raw.quote);
+  const total = quote ? money(quote.total) : null;
+  const pay = quote ? parsePay(quote) : null;
+  const arrivalWindow = shortText(raw.arrivalWindow, 80);
+  const guestReviewNote = raw.guestReviewNote === null ? null : sentence(raw.guestReviewNote);
+  const crewNote = raw.crewNote === "" || raw.crewNote === undefined ? "" : sentence(raw.crewNote);
+  const reviewMessages = parseSentences(raw.reviewMessages);
+  const supplies = parseSupplies(raw.supplies);
+  const crew = parseCrew(raw.crew);
+  const updates = parseUpdates(raw.updates);
+  if (
+    !id ||
+    address === null ||
+    !status ||
+    !homeLabel ||
+    !tier ||
+    !total ||
+    !pay ||
+    !arrivalWindow ||
+    (raw.guestReviewNote !== null && !guestReviewNote) ||
+    crewNote === null ||
+    !reviewMessages ||
+    !supplies ||
+    !crew ||
+    !updates
+  ) {
+    return null;
+  }
+  return {
+    id,
+    street: address.split(",")[0]?.trim() || "Ann Arbor",
+    status,
+    homeLabel,
+    guestLabel: guestLabel(tier),
+    total,
+    arrivalWindow,
+    guestReviewNote: guestReviewNote ? spokenReviewNote(guestReviewNote) : null,
+    crewNote,
+    reviewMessages,
+    supplies,
+    pay,
+    crew,
+    updates,
+  };
+}
+
+function parseCrew(value: unknown): BoardJob["crew"] | null {
+  if (!Array.isArray(value) || value.length > 10) return null;
+  const crew: BoardJob["crew"] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const raw = item as Record<string, unknown>;
+    const id = shortText(raw.id, 40);
+    const name = shortText(raw.name, 40);
+    if (!id || !name || typeof raw.lead !== "boolean") return null;
+    crew.push({ id, name, lead: raw.lead });
+  }
+  return crew;
+}
+
+function parseUpdates(value: unknown): BoardJob["updates"] | null {
+  if (!Array.isArray(value) || value.length > 40) return null;
+  const updates: BoardJob["updates"] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const raw = item as Record<string, unknown>;
+    const label = shortText(raw.label, 40);
+    const text = sentence(raw.text);
+    if (!label || !text) return null;
+    updates.push({ label, text });
+  }
+  return updates;
+}
+
+function parseSupplies(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length > 12) return null;
+  const supplies: string[] = [];
+  for (const item of value) {
+    const text = shortText(item, 80);
+    if (!text) return null;
+    supplies.push(text);
+  }
+  return supplies;
+}
+
+function parseSentences(value: unknown): string[] | null {
+  if (!Array.isArray(value) || value.length > 8) return null;
+  const lines: string[] = [];
+  for (const item of value) {
+    const text = sentence(item);
+    if (!text) return null;
+    lines.push(text);
+  }
+  return lines;
+}
+
+function parsePay(value: unknown): { perCleaner: string; hourly: string } | null {
+  const raw = asRecord(value);
+  if (!raw) return null;
+  const perCleaner = money(raw.perCleaner);
+  const hourly = money(raw.hourly);
+  if (!perCleaner || !hourly) return null;
+  return { perCleaner, hourly };
+}
+
+function parseSunday(value: unknown): SundayStatus | null {
+  switch (value) {
+    case "assigned":
+    case "bench":
+    case "off":
+      return value;
+    default:
+      return null;
+  }
+}
+
+function parseStatus(value: unknown): CustomerStatus | null {
+  switch (value) {
+    case "quoted":
+    case "needs_review":
+    case "confirmed":
+    case "dispatched":
+    case "held":
+      return value;
+    default:
+      return null;
+  }
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  return value as Record<string, unknown>;
+}
+
+function money(value: unknown): string | null {
+  if (typeof value !== "string" || !/^\d+(\.\d{2})?$/.test(value)) return null;
+  return value;
+}
+
+function sentence(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  if (!text.includes(" ") || text.length > 400) return null;
+  if (/^[A-Z][A-Z0-9]{0,4}$/.test(text)) return null;
+  return text;
+}
+
+function shortText(value: unknown, max: number): string | null {
+  if (typeof value !== "string") return null;
+  const text = value.trim();
+  if (!text || text.length > max) return null;
+  return text;
+}
+
+function bounded(value: unknown, max: number): string | null {
+  if (typeof value !== "string" || value.length > max) return null;
+  return value.trim();
+}
+
+function wholeNumber(value: unknown, min: number, max: number): number | null {
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) return null;
+  return value;
+}

@@ -6,7 +6,7 @@ import { chromium } from "playwright-core";
 const port = 4173;
 const base = `http://127.0.0.1:${port}`;
 const artifacts = "/opt/cursor/artifacts";
-const banned = [
+const secrets = [
   "callback_token",
   "callbackToken",
   "perCleaner",
@@ -14,9 +14,8 @@ const banned = [
   "129.60",
   "388.80",
   "101.40",
-  "(734) 555-0194",
-  "(734) 555-0100",
 ];
+const phones = ["(734) 555-0194", "(734) 555-0100"];
 
 if (!fs.existsSync("dist/server.js") || !fs.existsSync("dist/client/index.html")) {
   console.error("Build first: npm run build");
@@ -67,8 +66,9 @@ async function waitForHealth() {
   fail("The production server did not answer /api/health.");
 }
 
-async function assertClean(page, label) {
+async function assertClean(page, label, allowPhones = false) {
   const text = await page.locator("body").innerText();
+  const banned = allowPhones ? secrets : [...secrets, ...phones];
   for (const word of banned) {
     if (text.includes(word)) fail(`${label} showed ${word}`);
   }
@@ -130,9 +130,9 @@ try {
   await page.getByRole("button", { name: "Continue" }).waitFor();
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Confirm booking" }).click();
-  await page.getByRole("heading", { name: "We have this booking." }).waitFor();
+  await page.getByRole("heading", { name: "Waiting for review" }).waitFor();
   if (!page.url().includes("/track/")) fail(`Confirm did not open the tracker: ${page.url()}`);
-  await assertClean(page, "Tracker");
+  await assertClean(page, "Tracker", true);
 
   const customerRequests = [...requests];
   if (customerRequests.some((path) => path === "/api/state")) fail("A customer screen called /api/state.");
@@ -155,9 +155,9 @@ try {
   await assertClean(page, "Custom quote");
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Confirm booking" }).click();
-  await page.getByRole("heading", { name: "You're booked." }).waitFor();
+  await page.getByRole("heading", { name: /Arriving Sunday/ }).waitFor();
   await page.getByText("500 Packard St, Ann Arbor").waitFor();
-  await assertClean(page, "Custom tracker");
+  await assertClean(page, "Custom tracker", true);
 
   await Promise.all(bodyReads);
   const beforeOps = requests.length;
@@ -172,7 +172,7 @@ try {
   if (requests.slice(0, beforeOps).some((path) => path === "/api/state")) fail("A customer screen called /api/state.");
 
   await page.goto(`${base}/ops`, { waitUntil: "networkidle" });
-  await page.getByRole("heading", { name: "Sunday crew" }).waitFor();
+  await page.getByRole("heading", { name: /Needs review/ }).waitFor();
   await page.getByRole("button", { name: "Reset demo" }).click();
   await page.getByText("Maya").waitFor();
   await page.getByText("John").waitFor();

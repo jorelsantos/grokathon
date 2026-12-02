@@ -13,7 +13,8 @@
     "start": "node dist/server.js",
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
-    "verify:ui": "node scripts/verify-customer-screens.mjs"
+    "verify:ui": "node scripts/verify-customer-screens.mjs",
+    "verify:ops": "node scripts/verify-tracker-ops.mjs"
   },
   "dependencies": {
     "express": "^4.21.2"

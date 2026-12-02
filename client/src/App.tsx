@@ -24,41 +24,44 @@ export function App() {
 
   return (
     <>
-      <header className="nav">
-        <a
-          className="wm"
-          href="/"
-          onClick={(event) => {
-            if (modifiedClick(event)) return;
-            event.preventDefault();
-            go("/");
-          }}
-        >
-          Spiffy
-        </a>
-        <div className="nav-r">
-          <span className="loc">
-            <PinIcon />
-            Ann Arbor, MI
-          </span>
+      {route.name === "ops" ? null : (
+        <header className="nav">
           <a
-            className={route.name === "ops" ? "nav-link on" : "nav-link"}
-            href="/ops"
-            aria-current={route.name === "ops" ? "page" : undefined}
+            className="wm"
+            href="/"
             onClick={(event) => {
               if (modifiedClick(event)) return;
               event.preventDefault();
-              go("/ops");
+              go("/");
             }}
           >
-            Ops
+            Spiffy
           </a>
-        </div>
-      </header>
+          {route.name === "track" ? null : (
+            <div className="nav-r">
+              <span className="loc">
+                <PinIcon />
+                Ann Arbor, MI
+              </span>
+              <a
+                className="nav-link"
+                href="/ops"
+                onClick={(event) => {
+                  if (modifiedClick(event)) return;
+                  event.preventDefault();
+                  go("/ops");
+                }}
+              >
+                Ops
+              </a>
+            </div>
+          )}
+        </header>
+      )}
       {route.name === "inquiry" ? <InquiryScreen go={go} /> : null}
       {route.name === "quote" ? <QuoteScreen jobId={route.jobId} go={go} /> : null}
       {route.name === "track" ? <TrackScreen jobId={route.jobId} go={go} /> : null}
-      {route.name === "ops" ? <OpsBoard /> : null}
+      {route.name === "ops" ? <OpsBoard go={go} /> : null}
     </>
   );
 }

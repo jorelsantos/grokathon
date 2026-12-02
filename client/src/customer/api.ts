@@ -47,6 +47,9 @@ export function parseCustomerJob(input: unknown): CustomerJob | null {
   const whenLabel = shortText(raw.whenLabel, 80);
   const serviceDateLabel = shortText(raw.serviceDateLabel, 40);
   const crewNote = raw.crewNote === "" || raw.crewNote === undefined ? "" : (sentence(raw.crewNote) ?? null);
+  const crew = parseCrew(raw.crew);
+  const updates = parseUpdates(raw.updates);
+  const dispatchPhone = parseDispatchPhone(raw.dispatchPhone);
   if (
     !id ||
     !status ||
@@ -64,7 +67,10 @@ export function parseCustomerJob(input: unknown): CustomerJob | null {
     !arrivalWindow ||
     !whenLabel ||
     !serviceDateLabel ||
-    crewNote === null
+    crewNote === null ||
+    !crew ||
+    !updates ||
+    dispatchPhone === null
   ) {
     return null;
   }
@@ -86,6 +92,9 @@ export function parseCustomerJob(input: unknown): CustomerJob | null {
     whenLabel,
     serviceDateLabel,
     crewNote,
+    crew,
+    updates,
+    dispatchPhone,
   };
 }
 
@@ -143,6 +152,47 @@ function messageFrom(payload: unknown): string {
   const error = payload.error;
   if (typeof error !== "string" || !error.trim() || !error.includes(" ")) return "Something went wrong on our side.";
   return error.trim();
+}
+
+function parseCrew(value: unknown): CustomerJob["crew"] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 10) return null;
+  const crew: CustomerJob["crew"] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const raw = item as Record<string, unknown>;
+    const name = shortText(raw.name, 40);
+    if (!name || typeof raw.lead !== "boolean") return null;
+    const phone = parsePhone(raw.phone);
+    if (raw.phone !== null && raw.phone !== undefined && raw.phone !== "" && !phone) return null;
+    crew.push({ name, lead: raw.lead, phone: raw.lead ? phone : null });
+  }
+  return crew;
+}
+
+function parseUpdates(value: unknown): CustomerJob["updates"] | null {
+  if (value === undefined) return [];
+  if (!Array.isArray(value) || value.length > 40) return null;
+  const updates: CustomerJob["updates"] = [];
+  for (const item of value) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return null;
+    const raw = item as Record<string, unknown>;
+    const label = shortText(raw.label, 40);
+    const text = sentence(raw.text);
+    if (!label || !text) return null;
+    updates.push({ label, text });
+  }
+  return updates;
+}
+
+function parseDispatchPhone(value: unknown): string | null {
+  if (value === undefined || value === null || value === "") return "";
+  return shortText(value, 40);
+}
+
+function parsePhone(value: unknown): string | null {
+  if (value === null || value === undefined || value === "") return null;
+  return shortText(value, 40);
 }
 
 function parseStatus(value: unknown): CustomerStatus | null {

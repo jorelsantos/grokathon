@@ -13,6 +13,9 @@ import {
   inquiryFromJob,
   inquiryGap,
   nextQuotePhase,
+  bookingFacts,
+  companionLine,
+  dialHref,
   noticeLines,
   preferredWindowFromJob,
   rollCents,
@@ -21,6 +24,7 @@ import {
   toWire,
   toggleMode,
   trackHeadline,
+  trackStep,
   whenLine,
   type CustomerJob,
 } from "../client/src/customer/model.ts";
@@ -56,6 +60,9 @@ function job(overrides: Partial<CustomerJob> = {}): CustomerJob {
     whenLabel: "10:00 AM",
     serviceDateLabel: "Sunday, Dec 6",
     crewNote: "Broken glass by patio",
+    crew: [],
+    updates: [],
+    dispatchPhone: "(734) 555-0100",
     ...overrides,
   };
 }
@@ -156,8 +163,37 @@ describe("quote view", () => {
     expect(nextQuotePhase("continue", "continue")).toBe("confirm");
     expect(nextQuotePhase("confirm", "back")).toBe("continue");
     expect(nextQuotePhase("confirm", "edit-addons")).toBe("continue");
-    expect(trackHeadline("needs_review")).toBe("We have this booking.");
-    expect(trackHeadline("dispatched")).toBe("You're booked.");
+    expect(trackHeadline(job())).toBe("Waiting for review");
+    expect(trackHeadline(job({ status: "held" }))).toBe("On hold");
+    expect(trackHeadline(job({ status: "quoted" }))).toBe("Your quote is saved.");
+    expect(trackHeadline(job({ status: "dispatched" }))).toBe("Arriving Sunday, 10:00–10:30 AM");
+    expect(trackHeadline(job({ status: "confirmed" }))).toBe("Arriving Sunday, 10:00–10:30 AM");
+    expect(trackStep("needs_review")).toBe(-1);
+    expect(trackStep("confirmed")).toBe(0);
+    expect(trackStep("dispatched")).toBe(1);
+    expect(
+      companionLine([
+        { name: "Maya", lead: true },
+        { name: "John", lead: false },
+        { name: "Dre", lead: false },
+      ]),
+    ).toBe("With John & Dre");
+    expect(
+      companionLine([
+        { name: "Maya", lead: true },
+        { name: "Dre", lead: false },
+        { name: "Priya", lead: false },
+      ]),
+    ).toBe("With Dre & Priya");
+    expect(dialHref("(734) 555-0194", "tel")).toBe("tel:+17345550194");
+    expect(dialHref("(734) 555-0100", "sms")).toBe("sms:+17345550100");
+    expect(bookingFacts(job()).map((fact) => `${fact.label}: ${fact.value}`)).toEqual([
+      "Address: 814 Hill St, Ann Arbor",
+      "Home: Large / Frat · 60+ guests",
+      "Price: $648 flat",
+      "Add-on: Dishes & kitchen reset",
+      "Crew note: Broken glass by patio",
+    ]);
   });
 });
 
@@ -192,17 +228,27 @@ describe("customer payload", () => {
       crewNote: "Broken glass by patio",
       callback_token: "callback-secret-token-xyz",
       callbackToken: "callback-secret-token-xyz",
-      crew: [{ name: "Maya", phone: "(734) 555-0194", pay: { perCleaner: "pay-secret-88.88" } }],
+      updates: [{ label: "Fri", text: "Booking confirmed.", at: "secret" }],
+      crew: [
+        { id: "maya", name: "Maya", lead: true, phone: "(734) 555-0194", pay: { perCleaner: "pay-secret-88.88" } },
+        { id: "john", name: "John", lead: false, phone: "(734) 555-0199", pay: { perCleaner: "pay-secret-88.88" } },
+      ],
       dispatchPhone: "(734) 555-0100",
     };
     const parsed = parseCustomerJob(payload);
     expect(parsed?.addOnIds).toEqual(["dishes_kitchen"]);
+    expect(parsed?.crew).toEqual([
+      { name: "Maya", lead: true, phone: "(734) 555-0194" },
+      { name: "John", lead: false, phone: null },
+    ]);
+    expect(parsed?.dispatchPhone).toBe("(734) 555-0100");
+    expect(parsed?.updates).toEqual([{ label: "Fri", text: "Booking confirmed." }]);
     const text = JSON.stringify(parsed);
     expect(text).not.toContain("callback-secret-token-xyz");
     expect(text).not.toContain("pay-secret-88.88");
-    expect(text).not.toContain("555-0194");
-    expect(text).not.toContain("555-0100");
+    expect(text).not.toContain("555-0199");
     expect(parseCustomerJob({ ...payload, status: "D4" })).toBeNull();
     expect(parseCustomerJob({ ...payload, reviewMessages: ["D4"] })).toBeNull();
+    expect(parseCustomerJob({ ...payload, updates: [{ label: "9:12 AM", text: "D4" }] })).toBeNull();
   });
 });

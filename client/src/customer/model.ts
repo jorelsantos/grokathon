@@ -74,6 +74,9 @@ export type CustomerJob = {
   whenLabel: string;
   serviceDateLabel: string;
   crewNote: string;
+  crew: { name: string; lead: boolean; phone: string | null }[];
+  updates: { label: string; text: string }[];
+  dispatchPhone: string;
 };
 
 export type PriceView = {
@@ -367,19 +370,95 @@ export function noticeLines(job: Pick<CustomerJob, "bumpMessage" | "reviewMessag
   return lines;
 }
 
-export function trackHeadline(status: CustomerStatus): string {
+export const TRACK_STEPS = ["Confirmed", "Dispatched", "On the way", "Done"] as const;
+
+export function trackStep(status: CustomerStatus): number {
   switch (status) {
+    case "quoted":
     case "needs_review":
     case "held":
-      return "We have this booking.";
+      return -1;
     case "confirmed":
+      return 0;
     case "dispatched":
-      return "You're booked.";
-    case "quoted":
-      return "Your quote is saved.";
+      return 1;
     default:
       return assertNever(status);
   }
+}
+
+export function trackTitle(job: Pick<CustomerJob, "status" | "serviceDateLabel" | "arrivalWindow">): {
+  primary: string;
+  secondary: string | null;
+} {
+  switch (job.status) {
+    case "needs_review":
+      return { primary: "Waiting for review", secondary: null };
+    case "held":
+      return { primary: "On hold", secondary: null };
+    case "quoted":
+      return { primary: "Your quote is saved.", secondary: null };
+    case "confirmed":
+    case "dispatched": {
+      const day = job.serviceDateLabel.split(",")[0]?.trim() || "Sunday";
+      return { primary: `Arriving ${day},`, secondary: job.arrivalWindow };
+    }
+    default:
+      return assertNever(job.status);
+  }
+}
+
+export function trackHeadline(job: Pick<CustomerJob, "status" | "serviceDateLabel" | "arrivalWindow">): string {
+  const title = trackTitle(job);
+  return title.secondary ? `${title.primary} ${title.secondary}` : title.primary;
+}
+
+export function companionLine(crew: readonly { name: string; lead: boolean }[]): string | null {
+  const names = crew.filter((person) => !person.lead).map((person) => person.name);
+  if (names.length === 0) return null;
+  if (names.length === 1) return `With ${names[0]}`;
+  const last = names[names.length - 1];
+  if (!last) return null;
+  return `With ${names.slice(0, -1).join(", ")} & ${last}`;
+}
+
+export function leadContact(
+  crew: readonly { name: string; lead: boolean; phone: string | null }[],
+): { name: string; phone: string | null } | null {
+  const lead = crew.find((person) => person.lead);
+  if (!lead) return null;
+  return { name: lead.name, phone: lead.phone };
+}
+
+export function dialHref(phone: string, mode: "tel" | "sms"): string {
+  const digits = phone.replace(/\D/g, "");
+  const national = digits.length === 10 ? `1${digits}` : digits;
+  return `${mode}:+${national}`;
+}
+
+export function bookingFacts(
+  job: Pick<CustomerJob, "address" | "homeSize" | "guestTier" | "quote" | "addOnIds" | "crewNote" | "arrivalWindow">,
+  options?: { includeArrival?: boolean },
+): { label: string; value: string }[] {
+  const facts = [
+    { label: "Address", value: job.address.trim() || "Ann Arbor" },
+    { label: "Home", value: homeGuestLine(job.homeSize, job.guestTier) },
+  ];
+  if (options?.includeArrival && job.arrivalWindow) facts.push({ label: "Arrival", value: job.arrivalWindow });
+  facts.push({ label: "Price", value: `$${formatPrice(job.quote.totalCents)} flat` });
+  if (job.addOnIds.length > 0) {
+    facts.push({
+      label: job.addOnIds.length > 1 ? "Add-ons" : "Add-on",
+      value: job.addOnIds.map((id) => addOnLabel(id)).join(", "),
+    });
+  }
+  const note = job.crewNote.trim();
+  if (note) facts.push({ label: "Crew note", value: note });
+  return facts;
+}
+
+export function spokenReviewNote(note: string): string {
+  return note.replaceAll("25-60", "25–60").replaceAll("<25", "under 25");
 }
 
 export function rememberDraft(draft: InquiryDraft): void {
