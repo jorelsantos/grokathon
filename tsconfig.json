@@ -15,5 +15,5 @@
     "isolatedModules": true,
     "types": ["node"]
   },
-  "include": ["domain/**/*.ts", "server/**/*.ts", "client/src/**/*.ts", "client/src/**/*.tsx", "tests/**/*.ts"]
+  "include": ["domain/**/*.ts", "server/**/*.ts", "client/src/**/*.ts", "client/src/**/*.tsx", "tests/**/*.ts", "tests/**/*.tsx"]
 }

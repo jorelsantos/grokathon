@@ -42,6 +42,10 @@ export function rateCell(homeSize: HomeSize, guestTier: GuestTier): Cell {
   return RATE_CARD[homeSize][guestTier];
 }
 
+export function addOnRate(id: AddOnId): { priceCents: number; extraMinutes: number } {
+  return ADD_ON_PRICE[id];
+}
+
 export function priceQuote(homeSize: HomeSize, guestTier: GuestTier, addOns: readonly AddOnId[]): Quote {
   const cell = rateCell(homeSize, guestTier);
   const lines = [
