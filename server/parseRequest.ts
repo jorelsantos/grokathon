@@ -1,5 +1,6 @@
+import { isServiceDate } from "../domain/dates.ts";
 import { parseAddOn, parseGuestTier, parseHomeSize } from "../domain/intake.ts";
-import type { AddOnId, GuestTier, HomeSize, PhotoMeta } from "../domain/types.ts";
+import type { AddOnId, GuestTier, HomeSize, JobProgress, PhotoMeta } from "../domain/types.ts";
 
 export type InquiryInput = {
   note: string;
@@ -10,6 +11,7 @@ export type InquiryInput = {
   hasPhotos: boolean;
   address: string;
   preferredWindow: string;
+  serviceDate: string | null;
 };
 
 export type Parsed<T> = { ok: true; value: T } | { ok: false; error: string };
@@ -98,6 +100,16 @@ export function parseInquiry(input: unknown): Parsed<InquiryInput> {
     return { ok: false, error: "The arrival window is too long." };
   }
 
+  const dateField = field(body, "serviceDate", "service_date");
+  if (!dateField.ok) return dateField;
+  let serviceDate: string | null = null;
+  if (dateField.value !== undefined && dateField.value !== null && dateField.value !== "") {
+    if (typeof dateField.value !== "string" || !isServiceDate(dateField.value)) {
+      return { ok: false, error: "Choose a service date." };
+    }
+    serviceDate = dateField.value;
+  }
+
   return {
     ok: true,
     value: {
@@ -109,6 +121,7 @@ export function parseInquiry(input: unknown): Parsed<InquiryInput> {
       hasPhotos: flagField.value === true || photos.length > 0,
       address: address.trim(),
       preferredWindow: preferredWindow.trim(),
+      serviceDate,
     },
   };
 }
@@ -125,6 +138,13 @@ export function parseReviewDecision(input: unknown): Parsed<"approve" | "hold"> 
   const decision = body?.decision;
   if (decision === "approve" || decision === "hold") return { ok: true, value: decision };
   return { ok: false, error: "Choose approve or hold." };
+}
+
+export function parseProgressStep(input: unknown): Parsed<JobProgress> {
+  const body = asRecord(input);
+  const step = body?.step;
+  if (step === "on_the_way" || step === "done") return { ok: true, value: step };
+  return { ok: false, error: "Choose on the way or done." };
 }
 
 export function parseDropTarget(input: unknown): Parsed<string> {

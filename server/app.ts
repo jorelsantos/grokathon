@@ -3,17 +3,18 @@ import path from "node:path";
 import crypto from "node:crypto";
 import express, { type NextFunction, type Request, type Response } from "express";
 
+import { isServiceDate } from "../domain/dates.ts";
 import { parseAssessment } from "../domain/intake.ts";
 import { parseDispatchPlan } from "../domain/plan.ts";
 import { assertNever, CANCEL_POLICY } from "../domain/types.ts";
-import { parseDropTarget, parseIdempotencyKey, parseInquiry, parseReviewDecision } from "./parseRequest.ts";
+import { parseDropTarget, parseIdempotencyKey, parseInquiry, parseProgressStep, parseReviewDecision } from "./parseRequest.ts";
 import { customerJob, opsState } from "./serialize.ts";
 import { Store, type StoreFailure, type StoreOptions } from "./store.ts";
 import { DEFAULT_WEBHOOK_TIMEOUT_MS } from "./webhooks.ts";
 
 export const DEFAULT_CALLBACK_WINDOW_MS = 180_000;
 
-export type AppOverrides = Partial<StoreOptions> & { staticDir?: string | null };
+export type AppOverrides = Partial<StoreOptions> & { staticDir?: string | null; opsPasscode?: string };
 
 function envUrl(name: string): string | null {
   const value = process.env[name]?.trim();
@@ -78,8 +79,31 @@ function dispatchPlanFromBody(body: unknown): { ok: true; value: ReturnType<type
   return { ok: true, value: plan };
 }
 
+function secretMatches(stored: string, provided: string): boolean {
+  const left = Buffer.from(stored);
+  const right = Buffer.from(provided);
+  if (left.length === 0 || left.length !== right.length) return false;
+  return crypto.timingSafeEqual(left, right);
+}
+
 export function createApp(overrides: AppOverrides = {}) {
-  const { staticDir, ...storeOverrides } = overrides;
+  const { staticDir, opsPasscode, ...storeOverrides } = overrides;
+  const passcode = () => {
+    const value = opsPasscode !== undefined ? opsPasscode : process.env.OPS_PASSCODE;
+    return value?.trim() ?? "";
+  };
+  const requireOps = (req: Request, res: Response, next: NextFunction) => {
+    const expected = passcode();
+    if (!expected) {
+      next();
+      return;
+    }
+    if (!secretMatches(expected, req.get("x-ops-passcode") ?? "")) {
+      res.status(401).json({ error: "Enter the ops passcode." });
+      return;
+    }
+    next();
+  };
   const store = new Store({
     seedPath: path.resolve(process.cwd(), "data/sunday-demo.json"),
     now: () => new Date(),
@@ -107,8 +131,26 @@ export function createApp(overrides: AppOverrides = {}) {
     res.json({ ok: true, service: "spiffy" });
   });
 
-  app.get("/api/state", (_req, res) => {
-    res.json(opsState(store.getState()));
+  const board = (date?: string) => {
+    const state = store.getState();
+    return opsState(state, date ?? state.serviceDate);
+  };
+
+  const requestedDate = (req: Request): { ok: true; value: string } | { ok: false; error: string } => {
+    const raw = req.query.date;
+    if (raw === undefined) return { ok: true, value: store.getState().serviceDate };
+    const value = Array.isArray(raw) ? raw[0] : raw;
+    if (typeof value !== "string" || !isServiceDate(value)) return { ok: false, error: "Choose a service date." };
+    return { ok: true, value };
+  };
+
+  app.get("/api/state", requireOps, (req, res) => {
+    const date = requestedDate(req);
+    if (!date.ok) {
+      res.status(400).json({ error: date.error });
+      return;
+    }
+    res.json(board(date.value));
   });
 
   app.get("/api/jobs/:id", (req, res) => {
@@ -151,7 +193,7 @@ export function createApp(overrides: AppOverrides = {}) {
         sendFailure(res, result);
         return;
       }
-      res.json(opsState(store.getState()));
+      res.json(board(result.value.serviceDate));
     }),
   );
 
@@ -183,10 +225,10 @@ export function createApp(overrides: AppOverrides = {}) {
       sendFailure(res, result);
       return;
     }
-    res.json(opsState(store.getState()));
+    res.json(board(result.value.serviceDate));
   });
 
-  app.post("/api/jobs/:id/review", (req, res) => {
+  app.post("/api/jobs/:id/review", requireOps, (req, res) => {
     const decision = parseReviewDecision(req.body);
     if (!decision.ok) {
       res.status(400).json({ error: decision.error });
@@ -197,10 +239,10 @@ export function createApp(overrides: AppOverrides = {}) {
       sendFailure(res, result);
       return;
     }
-    res.json(opsState(store.getState()));
+    res.json(board(result.value.serviceDate));
   });
 
-  app.post("/api/jobs/:id/simulate-drop", (req, res) => {
+  app.post("/api/jobs/:id/simulate-drop", requireOps, (req, res) => {
     const target = parseDropTarget(req.body);
     if (!target.ok) {
       res.status(400).json({ error: target.error });
@@ -211,12 +253,26 @@ export function createApp(overrides: AppOverrides = {}) {
       sendFailure(res, result);
       return;
     }
-    res.json(opsState(store.getState()));
+    res.json(board(result.value.serviceDate));
   });
 
-  app.post("/api/demo/reset", (_req, res) => {
+  app.post("/api/jobs/:id/progress", requireOps, (req, res) => {
+    const step = parseProgressStep(req.body);
+    if (!step.ok) {
+      res.status(400).json({ error: step.error });
+      return;
+    }
+    const result = store.progress(jobId(req.params.id), step.value);
+    if (!result.ok) {
+      sendFailure(res, result);
+      return;
+    }
+    res.json(board(result.value.serviceDate));
+  });
+
+  app.post("/api/demo/reset", requireOps, (_req, res) => {
     store.reset();
-    res.json(opsState(store.getState()));
+    res.json(board());
   });
 
   const clientDir =

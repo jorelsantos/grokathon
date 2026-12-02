@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import { timingSafeEqual } from "node:crypto";
 
+import { dateLabel } from "../domain/dates.ts";
 import { buildDemoState, parseSeed } from "../domain/demo.ts";
 import { crewNoteFor, interpretIntake, parseAssessment, parseNote, type InterpretedIntake } from "../domain/intake.ts";
 import { clockLabel, shortPlace } from "../domain/money.ts";
@@ -13,13 +14,16 @@ import {
 } from "../domain/plan.ts";
 import {
   assertNever,
+  benchRoster,
   isRosterId,
   type DemoState,
   type DispatchPlan,
   type IntakeAssessment,
   type Job,
+  type JobProgress,
   type ReviewReason,
   type RosterId,
+  type SundayStatus,
 } from "../domain/types.ts";
 import type { InquiryInput } from "./parseRequest.ts";
 import { redactString } from "./redact.ts";
@@ -141,12 +145,12 @@ export class Store {
     }
     const waiting = job.automation.dispatch === "waiting";
     if (plan && !this.assignPlan(job, plan)) {
-      return { ok: false, code: "conflict", error: "That crew is not free on Sunday." };
+      return { ok: false, code: "conflict", error: "That crew is not free that day." };
     }
     if (!this.crewFits(job)) {
       const fallback = this.builtInPlan(job);
       if (!fallback || !this.assignPlan(job, fallback)) {
-        return { ok: false, code: "conflict", error: "Not enough cleaners are free on Sunday." };
+        return { ok: false, code: "conflict", error: "Not enough cleaners are free that day." };
       }
     }
     if (waiting) {
@@ -172,7 +176,7 @@ export class Store {
     if (!this.crewFits(job)) {
       const plan = this.builtInPlan(job);
       if (!plan || !this.assignPlan(job, plan)) {
-        return { ok: false, code: "conflict", error: "Not enough cleaners are free on Sunday." };
+        return { ok: false, code: "conflict", error: "Not enough cleaners are free that day." };
       }
     }
     this.lock(job, `${shortPlace(job.address)} approved and dispatched.`);
@@ -184,17 +188,19 @@ export class Store {
     if (!job) return { ok: false, code: "not_found" };
     const cleaner = this.findCleaner(cleanerIdOrName);
     if (!cleaner) return { ok: false, code: "invalid", error: "That cleaner is not on the Spiffy crew." };
+    if (job.progress === "done") return { ok: false, code: "conflict", error: "This cleanup is already done." };
     if (!job.crewIds.includes(cleaner.id)) {
       const already = job.updates.some((update) => update.text.includes(`replaced ${cleaner.name}.`));
       if (already) return { ok: true, value: job };
       return { ok: false, code: "conflict", error: `${cleaner.name} is not on this crew.` };
     }
-    const bench = this.state.cleaners.find((person) => person.sunday === "bench");
+    const roster = this.rosterFor(job.serviceDate);
+    const bench = this.state.cleaners.find((person) => roster[person.id] === "bench");
     if (!bench) return { ok: false, code: "conflict", error: "Nobody is free on the bench." };
     if (!job.leadId) return { ok: false, code: "conflict", error: "This crew has no lead." };
     const arrival = job.arrivalWindow;
-    cleaner.sunday = "off";
-    bench.sunday = "assigned";
+    roster[cleaner.id] = "off";
+    roster[bench.id] = "assigned";
     const nextCrew = job.crewIds.map((id) => (id === cleaner.id ? bench.id : id));
     const leadId = job.leadId === cleaner.id ? bench.id : job.leadId;
     job.crewIds = orderCrew(nextCrew, leadId);
@@ -202,6 +208,24 @@ export class Store {
     job.arrivalWindow = arrival;
     this.refreshPlan(job);
     this.addUpdate(job, `${bench.name} replaced ${cleaner.name}. Arrival window unchanged.`);
+    return { ok: true, value: job };
+  }
+
+  progress(jobId: string, step: JobProgress): StoreResult<Job> {
+    const job = this.job(jobId);
+    if (!job) return { ok: false, code: "not_found" };
+    if (!job.dispatchLocked) return { ok: false, code: "conflict", error: "This job is not dispatched." };
+    if (job.progress === "done") {
+      if (step === "done") return { ok: true, value: job };
+      return { ok: false, code: "conflict", error: "This cleanup is already done." };
+    }
+    if (step === "on_the_way") {
+      if (job.progress === "on_the_way") return { ok: true, value: job };
+      job.progress = "on_the_way";
+      this.addUpdate(job, "Crew is on the way.");
+      return { ok: true, value: job };
+    }
+    this.finish(job);
     return { ok: true, value: job };
   }
 
@@ -257,6 +281,8 @@ export class Store {
     const arrivalWindow = input.preferredWindow
       ? arrivalWindowFromPreferred(input.preferredWindow)
       : "10:00\u201310:30 AM";
+    const serviceDate = input.serviceDate ?? this.state.serviceDate;
+    this.rosterFor(serviceDate);
     const job: Job = {
       id: this.options.createId(),
       callbackToken: this.options.createToken(),
@@ -266,7 +292,8 @@ export class Store {
       address: input.address,
       preferredWindow: input.preferredWindow,
       arrivalWindow,
-      whenLabel: input.preferredWindow || this.state.serviceDateLabel,
+      whenLabel: input.preferredWindow || dateLabel(serviceDate),
+      serviceDate,
       homeSize: input.homeSize,
       requestedGuestTier: input.guestTier,
       guestTier: interpreted.guestTier,
@@ -291,6 +318,8 @@ export class Store {
       crewNote: interpreted.crewNote,
       updates: [],
       automation: { intake: "not_wired", dispatch: "not_wired" },
+      progress: null,
+      payout: null,
     };
     this.state.jobs.push(job);
     return job;
@@ -378,7 +407,7 @@ export class Store {
       ...(this.callbackUrl(callbackPath) ? { callback_url: this.callbackUrl(callbackPath) } : {}),
       callback_token: job.callbackToken,
       available_cleaners: this.state.cleaners
-        .filter((person) => person.sunday === "bench")
+        .filter((person) => this.rosterFor(job.serviceDate)[person.id] === "bench")
         .map((person) => ({ id: person.id, name: person.name, role: "cleaner" })),
       job: {
         address: job.address,
@@ -447,7 +476,7 @@ export class Store {
       job.confirmed = false;
       job.automation = { ...job.automation, dispatch: "not_wired" };
       job.updates = job.updates.filter((update) => update.text !== "Booking confirmed.");
-      return { ok: false, code: "conflict", error: "That crew is not free on Sunday." };
+      return { ok: false, code: "conflict", error: "That crew is not free that day." };
     }
     this.clearDispatchTimer(job.id);
     job.automation = { ...job.automation, dispatch: "grok" };
@@ -465,7 +494,7 @@ export class Store {
           job.automation = { ...job.automation, dispatch: "local_fallback" };
           this.addUpdate(job, "Grok Bot did not reply in time; local dispatch used.");
         }
-        return { ok: false, code: "conflict", error: "Not enough cleaners are free on Sunday." };
+        return { ok: false, code: "conflict", error: "Not enough cleaners are free that day." };
       }
     }
     job.confirmed = true;
@@ -494,7 +523,8 @@ export class Store {
         routeNote: this.noteFor(job, job.leadId, job.crewIds),
       };
     }
-    const ids = this.state.cleaners.filter((person) => person.sunday === "bench").map((person) => person.id);
+    const roster = this.rosterFor(job.serviceDate);
+    const ids = this.state.cleaners.filter((person) => roster[person.id] === "bench").map((person) => person.id);
     if (ids.length < job.quote.cleanerCount) return null;
     const chosen = ids.slice(0, job.quote.cleanerCount);
     const leadId = chosen[0];
@@ -526,10 +556,8 @@ export class Store {
     const previous = [...job.crewIds];
     const previousLead = job.leadId;
     this.releaseCrew(job);
-    const free = plan.cleanerIds.every((id) => {
-      const person = this.cleaner(id);
-      return person !== undefined && person.sunday === "bench";
-    });
+    const roster = this.rosterFor(job.serviceDate);
+    const free = plan.cleanerIds.every((id) => roster[id] === "bench");
     if (!free) {
       if (previousLead) this.commitCrew(job, previous, previousLead);
       return false;
@@ -555,20 +583,39 @@ export class Store {
     this.assignPlan(job, plan);
   }
 
-  private releaseCrew(job: Job): void {
+  private rosterFor(date: string): Record<RosterId, SundayStatus> {
+    const existing = this.state.roster[date];
+    if (existing) return existing;
+    const created = benchRoster();
+    this.state.roster[date] = created;
+    return created;
+  }
+
+  private finish(job: Job): void {
+    if (job.progress === "done") return;
+    if (!job.payout) {
+      job.payout = { crewCents: job.quote.crewCents, perCleanerCents: job.quote.perCleanerCents };
+    }
+    const roster = this.rosterFor(job.serviceDate);
     for (const id of job.crewIds) {
-      const person = this.cleaner(id);
-      if (person && person.sunday === "assigned") person.sunday = "bench";
+      if (roster[id] === "assigned") roster[id] = "bench";
+    }
+    job.progress = "done";
+    this.addUpdate(job, "Cleanup complete.");
+  }
+
+  private releaseCrew(job: Job): void {
+    const roster = this.rosterFor(job.serviceDate);
+    for (const id of job.crewIds) {
+      if (roster[id] === "assigned") roster[id] = "bench";
     }
     job.crewIds = [];
     job.leadId = null;
   }
 
   private commitCrew(job: Job, ids: readonly RosterId[], leadId: RosterId): void {
-    for (const id of ids) {
-      const person = this.cleaner(id);
-      if (person) person.sunday = "assigned";
-    }
+    const roster = this.rosterFor(job.serviceDate);
+    for (const id of ids) roster[id] = "assigned";
     job.crewIds = orderCrew(ids, leadId);
     job.leadId = leadId;
     this.refreshPlan(job);

@@ -3,7 +3,9 @@ import path from "node:path";
 import request from "supertest";
 import { describe, expect, it } from "vitest";
 
+import { ANCHOR_SERVICE_DATE } from "../domain/dates.ts";
 import { buildDemoState, parseSeed } from "../domain/demo.ts";
+import { crewPayCents } from "../domain/money.ts";
 import { createApp, DEFAULT_CALLBACK_WINDOW_MS } from "../server/app.ts";
 import { Store } from "../server/store.ts";
 import { DEFAULT_WEBHOOK_TIMEOUT_MS } from "../server/webhooks.ts";
@@ -147,8 +149,11 @@ describe("sunday demo", () => {
       "Tessa",
       "Noah",
     ]);
-    expect(state.cleaners.find((cleaner) => cleaner.id === "priya")?.sunday).toBe("bench");
-    expect(state.cleaners.find((cleaner) => cleaner.id === "devon")?.sunday).toBe("off");
+    expect(parsed.seed.serviceDate).toBe(ANCHOR_SERVICE_DATE);
+    expect(state.roster[ANCHOR_SERVICE_DATE]?.priya).toBe("bench");
+    expect(state.roster[ANCHOR_SERVICE_DATE]?.devon).toBe("off");
+    expect(job?.serviceDate).toBe(ANCHOR_SERVICE_DATE);
+    expect(job?.progress).toBeNull();
     expect(job?.routeNote.length).toBeGreaterThanOrEqual(3);
     expect(job?.routeNote.length).toBeLessThanOrEqual(4);
   });
@@ -613,5 +618,126 @@ describe("http api", () => {
     expect(customer.body.job.checkedByGrok).toBe(true);
     expect(JSON.stringify(customer.body)).not.toContain(secret);
     expect(leak(customer.body, token)).toBe(false);
+  });
+
+  it("walks a dispatched job to on the way and done, then returns that crew to the bench", async () => {
+    const { app } = appFor();
+    const approved = await request(app).post("/api/jobs/job_hill_st/review").send({ decision: "approve" });
+    expect(approved.status).toBe(200);
+    const early = await request(app).post("/api/jobs/job_hill_st/progress").send({ step: "later" });
+    expect(early.status).toBe(400);
+
+    const moving = await request(app).post("/api/jobs/job_hill_st/progress").send({ step: "on_the_way" });
+    expect(moving.status).toBe(200);
+    const job = moving.body.jobs.find((item: { id: string }) => item.id === "job_hill_st");
+    expect(job.status).toBe("on_the_way");
+    expect(job.updates[0].text).toBe("Crew is on the way.");
+    expect(moving.body.roster.find((person: { id: string }) => person.id === "maya").sunday).toBe("assigned");
+
+    const repeat = await request(app).post("/api/jobs/job_hill_st/progress").send({ step: "on_the_way" });
+    expect(repeat.status).toBe(200);
+    const still = repeat.body.jobs.find((item: { id: string }) => item.id === "job_hill_st");
+    expect(still.updates.filter((update: { text: string }) => update.text === "Crew is on the way.")).toHaveLength(1);
+
+    const done = await request(app).post("/api/jobs/job_hill_st/progress").send({ step: "done" });
+    expect(done.status).toBe(200);
+    const finished = done.body.jobs.find((item: { id: string }) => item.id === "job_hill_st");
+    expect(finished.status).toBe("done");
+    expect(finished.updates[0].text).toBe("Cleanup complete.");
+    expect(finished.payout.crewCents).toBe(crewPayCents(finished.quote.totalCents));
+    expect(finished.payout.perCleanerCents).toBe(Math.round(finished.payout.crewCents / finished.quote.cleanerCount));
+    for (const id of ["maya", "john", "dre"]) {
+      expect(done.body.roster.find((person: { id: string }) => person.id === id).sunday).toBe("bench");
+    }
+    expect(done.body.roster.find((person: { id: string }) => person.id === "devon").sunday).toBe("off");
+    const customer = await request(app).get("/api/jobs/job_hill_st");
+    expect(customer.body.job.status).toBe("done");
+    expect(JSON.stringify(customer.body)).not.toContain("payout");
+    expect(JSON.stringify(customer.body)).not.toContain("129.60");
+
+    const twice = await request(app).post("/api/jobs/job_hill_st/progress").send({ step: "done" });
+    expect(twice.status).toBe(200);
+    const same = twice.body.jobs.find((item: { id: string }) => item.id === "job_hill_st");
+    expect(same.updates.filter((update: { text: string }) => update.text === "Cleanup complete.")).toHaveLength(1);
+    expect(twice.body.roster.find((person: { id: string }) => person.id === "maya").sunday).toBe("bench");
+    const backward = await request(app).post("/api/jobs/job_hill_st/progress").send({ step: "on_the_way" });
+    expect(backward.status).toBe(409);
+  });
+
+  it("books another date without taking cleaners off the Sunday bench", async () => {
+    const { app } = appFor();
+    const before = await request(app).get("/api/state");
+    const created = await request(app)
+      .post("/api/inquiries")
+      .send({
+        note: "Dinner for 15 guests in a small apartment. The living room needs a reset.",
+        homeSize: "apartment",
+        guestTier: "<25",
+        address: "42 Packard St, Ann Arbor",
+        preferredWindow: "11:00 AM",
+        serviceDate: "2026-12-07",
+      });
+    expect(created.status).toBe(201);
+    expect(created.body.job.serviceDate).toBe("2026-12-07");
+    expect(created.body.job.serviceDateLabel).toBe("Monday, Dec 7");
+    const confirmed = await request(app).post(`/api/jobs/${created.body.job.id}/confirm`).send({});
+    expect(confirmed.status).toBe(200);
+    expect(confirmed.body.job.status).toBe("dispatched");
+
+    const sunday = await request(app).get("/api/state");
+    expect(sunday.body.serviceDate).toBe("2026-12-06");
+    expect(sunday.body.roster).toEqual(before.body.roster);
+    expect(sunday.body.jobs.map((job: { id: string }) => job.id)).toEqual(["job_hill_st"]);
+    expect(sunday.body.roster.find((person: { id: string }) => person.id === "devon").sunday).toBe("off");
+
+    const monday = await request(app).get("/api/state?date=2026-12-07");
+    expect(monday.status).toBe(200);
+    expect(monday.body.jobs).toHaveLength(1);
+    expect(monday.body.jobs[0].address).toContain("Packard");
+    const assigned = monday.body.roster.filter((person: { sunday: string }) => person.sunday === "assigned");
+    expect(assigned).toHaveLength(1);
+    expect(monday.body.roster.find((person: { id: string }) => person.id === "devon").sunday).toBe("bench");
+    expect(monday.body.roster.filter((person: { sunday: string }) => person.sunday === "off")).toHaveLength(0);
+  });
+
+  it("requires the ops passcode only on ops routes when OPS_PASSCODE is set", async () => {
+    const passcode = `ops-${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
+    const { app } = appFor({ opsPasscode: passcode });
+    const guarded = [
+      () => request(app).get("/api/state"),
+      () => request(app).post("/api/jobs/job_hill_st/review").send({ decision: "approve" }),
+      () => request(app).post("/api/jobs/job_hill_st/simulate-drop").send({ cleanerId: "john" }),
+      () => request(app).post("/api/jobs/job_hill_st/progress").send({ step: "on_the_way" }),
+      () => request(app).post("/api/demo/reset").send({}),
+    ];
+    for (const call of guarded) {
+      const blocked = await call();
+      expect(blocked.status).toBe(401);
+      expect(JSON.stringify(blocked.body)).not.toContain(passcode);
+    }
+    const wrong = await request(app).get("/api/state").set("X-Ops-Passcode", `${passcode}x`);
+    expect(wrong.status).toBe(401);
+
+    const health = await request(app).get("/api/health");
+    expect(health.status).toBe(200);
+    const job = await request(app).get("/api/jobs/job_hill_st");
+    expect(job.status).toBe(200);
+    const created = await request(app).post("/api/inquiries").send({
+      note: "Dinner for 15 guests in a small apartment.",
+      homeSize: "apartment",
+      guestTier: "<25",
+      address: "42 Packard St, Ann Arbor",
+      preferredWindow: "11:00 AM",
+    });
+    expect(created.status).toBe(201);
+    const confirmed = await request(app).post(`/api/jobs/${created.body.job.id}/confirm`).send({});
+    expect(confirmed.status).toBe(200);
+
+    const opened = await request(app).get("/api/state").set("X-Ops-Passcode", passcode);
+    expect(opened.status).toBe(200);
+    expect(opened.body.roster).toHaveLength(10);
+    const reset = await request(app).post("/api/demo/reset").set("X-Ops-Passcode", passcode).send({});
+    expect(reset.status).toBe(200);
+    expect(reset.body.jobs).toHaveLength(1);
   });
 });

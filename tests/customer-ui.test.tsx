@@ -245,6 +245,14 @@ describe("customer screens", () => {
     expect((document.body.textContent ?? "").includes("callback")).toBe(false);
   });
 
+  it("tells the customer when a tracked demo was reset", async () => {
+    window.history.pushState({}, "", "/track/job_missing");
+    render(<App />);
+    expect(await screen.findByRole("heading", { name: "This demo was reset. Start a new booking." })).toBeTruthy();
+    fireEvent.click(screen.getByRole("link", { name: "Start a new booking" }));
+    expect(window.location.pathname).toBe("/");
+  });
+
   it("lists a new inquiry beside the Sunday job", async () => {
     const created = await nativeFetch(`${base}/api/inquiries`, {
       method: "POST",

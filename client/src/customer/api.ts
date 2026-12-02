@@ -45,6 +45,7 @@ export function parseCustomerJob(input: unknown): CustomerJob | null {
   const cancelPolicy = sentence(raw.cancelPolicy);
   const arrivalWindow = shortText(raw.arrivalWindow, 80);
   const whenLabel = shortText(raw.whenLabel, 80);
+  const serviceDate = shortText(raw.serviceDate, 20);
   const serviceDateLabel = shortText(raw.serviceDateLabel, 40);
   const crewNote = raw.crewNote === "" || raw.crewNote === undefined ? "" : (sentence(raw.crewNote) ?? null);
   const crew = parseCrew(raw.crew);
@@ -66,6 +67,8 @@ export function parseCustomerJob(input: unknown): CustomerJob | null {
     !cancelPolicy ||
     !arrivalWindow ||
     !whenLabel ||
+    !serviceDate ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(serviceDate) ||
     !serviceDateLabel ||
     crewNote === null ||
     !crew ||
@@ -90,6 +93,7 @@ export function parseCustomerJob(input: unknown): CustomerJob | null {
     cancelPolicy,
     arrivalWindow,
     whenLabel,
+    serviceDate,
     serviceDateLabel,
     crewNote,
     crew,
@@ -201,6 +205,8 @@ function parseStatus(value: unknown): CustomerStatus | null {
     case "needs_review":
     case "confirmed":
     case "dispatched":
+    case "on_the_way":
+    case "done":
     case "held":
       return value;
     default:

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { dateLabel, serviceDateChoices, shortDateLabel } from "../../../domain/dates.ts";
 import { ADD_ON_IDS, GUEST_TIERS, HOME_SIZES, homeHint, homeLabel, type AddOnId } from "../../../domain/types.ts";
 import { postInquiry } from "./api.ts";
 import { CheckIcon, ChevronIcon, UpIcon } from "./icons.tsx";
@@ -31,6 +32,7 @@ export function InquiryScreen({ go }: InquiryScreenProps) {
   const selected = selectedAddOns(draft.note, draft.modes);
   const mentioned = mentionedAddOns(draft.note);
   const hint = draft.homeSize ? homeHint(draft.homeSize) : "";
+  const dates = serviceDateChoices(draft.serviceDate, new Date());
 
   function commit(next: InquiryDraft, openTray = trayOpen) {
     setDraft(next);
@@ -138,6 +140,21 @@ export function InquiryScreen({ go }: InquiryScreenProps) {
               value={draft.address}
               onChange={(event) => commit({ ...draft, address: event.target.value })}
             />
+          </div>
+          <div className="row" role="group" aria-label="Service date">
+            <span className="l">Service date</span>
+            {dates.map((iso) => (
+              <button
+                key={iso}
+                className={draft.serviceDate === iso ? "opt sel" : "opt"}
+                type="button"
+                aria-pressed={draft.serviceDate === iso}
+                aria-label={dateLabel(iso)}
+                onClick={() => commit({ ...draft, serviceDate: iso })}
+              >
+                {shortDateLabel(iso)}
+              </button>
+            ))}
           </div>
           <div className="row" role="group" aria-label="Arrival">
             <span className="l">Arrival</span>

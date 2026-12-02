@@ -1,3 +1,4 @@
+import { defaultServiceDate, isServiceDate } from "../../../domain/dates.ts";
 import { parseGuestTier, parseHomeSize, parseNote, reviewFor } from "../../../domain/intake.ts";
 import { formatHours, formatPrice } from "../../../domain/money.ts";
 import { addOnRate, priceQuote } from "../../../domain/rateCard.ts";
@@ -34,6 +35,7 @@ export type InquiryDraft = {
   homeSize: HomeSize | null;
   guestTier: GuestTier | null;
   arrivalId: ArrivalId | null;
+  serviceDate: string;
   modes: AddOnModes;
   photos: PhotoName[];
 };
@@ -47,9 +49,10 @@ export type InquiryWire = {
   hasPhotos: boolean;
   address: string;
   preferredWindow: string;
+  serviceDate: string;
 };
 
-export type CustomerStatus = "quoted" | "needs_review" | "confirmed" | "dispatched" | "held";
+export type CustomerStatus = "quoted" | "needs_review" | "confirmed" | "dispatched" | "on_the_way" | "done" | "held";
 
 export type CustomerJob = {
   id: string;
@@ -72,6 +75,7 @@ export type CustomerJob = {
   cancelPolicy: string;
   arrivalWindow: string;
   whenLabel: string;
+  serviceDate: string;
   serviceDateLabel: string;
   crewNote: string;
   crew: { name: string; lead: boolean; phone: string | null }[];
@@ -124,6 +128,7 @@ export function emptyDraft(): InquiryDraft {
     homeSize: null,
     guestTier: null,
     arrivalId: null,
+    serviceDate: defaultServiceDate(new Date()),
     modes: emptyModes(),
     photos: [],
   };
@@ -136,6 +141,7 @@ export function sampleDraft(): InquiryDraft {
     homeSize: "large_frat",
     guestTier: "25-60",
     arrivalId: "10",
+    serviceDate: defaultServiceDate(new Date()),
     modes: emptyModes(),
     photos: [],
   };
@@ -194,7 +200,8 @@ export function inquiryGap(draft: InquiryDraft): string | null {
   if (!draft.homeSize) return "Choose a home size.";
   if (!draft.guestTier) return "Choose a guest count.";
   if (!draft.address.trim()) return "Add the address.";
-  if (!draft.arrivalId) return "Choose a Sunday arrival.";
+  if (!isServiceDate(draft.serviceDate)) return "Choose a service date.";
+  if (!draft.arrivalId) return "Choose an arrival time.";
   return null;
 }
 
@@ -212,6 +219,7 @@ export function toWire(draft: InquiryDraft): InquiryWire | null {
     hasPhotos: photos.length > 0,
     address: draft.address.trim(),
     preferredWindow: arrival.preferred,
+    serviceDate: draft.serviceDate,
   };
 }
 
@@ -256,6 +264,7 @@ export function draftFromJob(job: CustomerJob, addOnIds: readonly AddOnId[]): In
     homeSize: job.homeSize,
     guestTier: job.requestedGuestTier,
     arrivalId: matchArrival(job.whenLabel) ?? matchArrival(job.arrivalWindow),
+    serviceDate: job.serviceDate,
     modes,
     photos: job.photos.map((photo) => ({ ...photo })),
   };
@@ -271,6 +280,7 @@ export function inquiryFromJob(job: CustomerJob, addOnIds: readonly AddOnId[]): 
     hasPhotos: job.photos.length > 0,
     address: job.address,
     preferredWindow: preferredWindowFromJob(job),
+    serviceDate: job.serviceDate,
   };
 }
 
@@ -382,6 +392,10 @@ export function trackStep(status: CustomerStatus): number {
       return 0;
     case "dispatched":
       return 1;
+    case "on_the_way":
+      return 2;
+    case "done":
+      return 3;
     default:
       return assertNever(status);
   }
@@ -403,6 +417,10 @@ export function trackTitle(job: Pick<CustomerJob, "status" | "serviceDateLabel" 
       const day = job.serviceDateLabel.split(",")[0]?.trim() || "Sunday";
       return { primary: `Arriving ${day},`, secondary: job.arrivalWindow };
     }
+    case "on_the_way":
+      return { primary: "On the way,", secondary: job.arrivalWindow };
+    case "done":
+      return { primary: "Done", secondary: "Cleanup complete." };
     default:
       return assertNever(job.status);
   }
@@ -528,6 +546,8 @@ function parseDraft(value: unknown): InquiryDraft | null {
   if (raw.guestTier !== null && !guestTier) return null;
   const arrivalId = raw.arrivalId === null ? null : parseArrivalId(raw.arrivalId);
   if (raw.arrivalId !== null && !arrivalId) return null;
+  const serviceDate =
+    typeof raw.serviceDate === "string" && isServiceDate(raw.serviceDate) ? raw.serviceDate : defaultServiceDate(new Date());
   if (!raw.modes || typeof raw.modes !== "object" || Array.isArray(raw.modes)) return null;
   const modeRecord = raw.modes as Record<string, unknown>;
   const modes = emptyModes();
@@ -545,5 +565,5 @@ function parseDraft(value: unknown): InquiryDraft | null {
     if (photo.contentType !== null && (typeof photo.contentType !== "string" || photo.contentType.length > 80)) return null;
     photos.push({ name: photo.name, contentType: photo.contentType });
   }
-  return { note: raw.note, address: raw.address, homeSize, guestTier, arrivalId, modes, photos };
+  return { note: raw.note, address: raw.address, homeSize, guestTier, arrivalId, serviceDate, modes, photos };
 }

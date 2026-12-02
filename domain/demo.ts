@@ -9,8 +9,11 @@ import {
   type Job,
   type PhotoMeta,
   type RosterId,
+  type SundayStatus,
   type Update,
 } from "./types.ts";
+
+type SeedCleaner = Cleaner & { sunday: SundayStatus };
 
 export type SeedJob = {
   id: string;
@@ -35,7 +38,7 @@ export type SundaySeed = {
   serviceDate: string;
   serviceDateLabel: string;
   dispatchPhone: string;
-  cleaners: Cleaner[];
+  cleaners: SeedCleaner[];
   jobs: SeedJob[];
 };
 
@@ -75,7 +78,7 @@ export function parseSeed(input: unknown): { ok: true; seed: SundaySeed } | { ok
     return fail("The seed roster must list the ten employed cleaners.");
   }
 
-  const cleaners: Cleaner[] = [];
+  const cleaners: SeedCleaner[] = [];
   for (let index = 0; index < root.cleaners.length; index += 1) {
     const expected = ROSTER_IDS[index];
     if (!expected) return fail("The seed roster is missing a cleaner.");
@@ -249,17 +252,22 @@ export function buildDemoState(seed: SundaySeed, tokenFor: (jobId: string) => st
       crewNote: interpreted.crewNote,
       updates: seedJob.updates.map((update) => ({ ...update })),
       automation: { intake: "not_wired", dispatch: "not_wired" },
+      serviceDate: seed.serviceDate,
+      progress: null,
+      payout: null,
     };
     return job;
   });
 
+  const day = {} as Record<RosterId, SundayStatus>;
+  for (const cleaner of cleaners) day[cleaner.id] = cleaner.sunday;
   const assigned = new Set(jobs.flatMap((job) => job.crewIds));
   for (const cleaner of cleaners) {
     const onJob = assigned.has(cleaner.id);
-    if (cleaner.sunday === "assigned" && !onJob) {
+    if (day[cleaner.id] === "assigned" && !onJob) {
       throw new Error(`${cleaner.name} is marked assigned and is not on a job.`);
     }
-    if (cleaner.sunday !== "assigned" && onJob) {
+    if (day[cleaner.id] !== "assigned" && onJob) {
       throw new Error(`${cleaner.name} is on a job and is not marked assigned.`);
     }
   }
@@ -269,7 +277,8 @@ export function buildDemoState(seed: SundaySeed, tokenFor: (jobId: string) => st
     serviceDate: seed.serviceDate,
     serviceDateLabel: seed.serviceDateLabel,
     dispatchPhone: seed.dispatchPhone,
-    cleaners,
+    cleaners: cleaners.map(({ id, name, phone }) => ({ id, name, phone })),
+    roster: { [seed.serviceDate]: day },
     jobs,
   };
 }

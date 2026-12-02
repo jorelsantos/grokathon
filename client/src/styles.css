@@ -541,8 +541,9 @@ svg.i {
 
 .steps {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 12px;
+  gap: 8px 12px;
   margin: 14px 0 0;
   padding: 0;
   list-style: none;
@@ -627,6 +628,73 @@ svg.i {
 }
 
 .track h1 { font-size: 40px; letter-spacing: -0.03em; font-weight: 700; }
+
+.track .btn { margin-top: 22px; }
+
+.dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 48px 12px 44px;
+  border-bottom: 1px solid var(--line);
+}
+
+.day {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid #d9d9d5;
+  background: #fff;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--ink2);
+}
+
+.day.sel { border-color: var(--ink); color: var(--ink); background: #fff; }
+
+.crew {
+  width: min(560px, 100%);
+  margin: 0 auto;
+  padding: 28px 20px 72px;
+}
+
+.crew h1 { font-size: 32px; letter-spacing: -0.03em; }
+
+.crew .dates { padding: 16px 0; border-bottom: 0; }
+
+.crew-card {
+  margin-top: 16px;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: 20px;
+}
+
+.crew-card h2 { font-size: 20px; letter-spacing: -0.02em; }
+
+.route { margin: 14px 0 0; padding-left: 18px; color: var(--ink2); overflow-wrap: anywhere; }
+
+.route li + li { margin-top: 6px; }
+
+.passcode {
+  width: min(420px, 100%);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.passcode h1 { font-size: 32px; letter-spacing: -0.03em; }
+
+.passcode label { font-size: 14px; color: var(--ink2); font-weight: 550; }
+
+.passcode input {
+  height: 46px;
+  border: 1px solid #d9d9d5;
+  border-radius: 12px;
+  padding: 0 14px;
+  font-size: 16px;
+}
+
+.passcode .btn { align-self: flex-start; }
 
 .track .where { margin-top: 18px; font-size: 18px; }
 
@@ -790,7 +858,8 @@ svg.i {
   .live-main { padding: 36px 20px 24px; }
   .live-side { border-left: 0; border-top: 1px solid var(--line); padding: 28px 20px 64px; }
   .board-q { border-right: 0; border-bottom: 1px solid var(--line); }
-  .roster-head, .roster-row, .roster-pane { padding-left: 20px; padding-right: 20px; }
+  .roster-head, .roster-row, .roster-pane, .dates { padding-left: 20px; padding-right: 20px; }
+  .crew .dates { padding-left: 0; padding-right: 0; }
 }
 
 @media (max-width: 640px) {
@@ -801,6 +870,8 @@ svg.i {
   .acts { flex-wrap: wrap; row-gap: 12px; }
   .crew-row { flex-wrap: wrap; row-gap: 14px; }
   .crew-row .a { margin-left: auto; }
+  .steps { font-size: 12px; gap: 8px; }
+  .track h1 { font-size: 32px; }
   .roster-head { display: none; }
   .roster-row {
     grid-template-columns: minmax(0, 1fr) auto;

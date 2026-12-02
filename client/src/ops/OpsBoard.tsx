@@ -1,77 +1,34 @@
 import { useEffect, useRef, useState } from "react";
+import { DateSwitch } from "./DateSwitch.tsx";
 import {
   automationLine,
   dotKind,
   dropTargetId,
   operatorLog,
-  parseOpsState,
   postureLabel,
+  progressActions,
   reviewActions,
   sundayLabel,
   type BoardJob,
-  type OpsBoardView,
   type RosterRow,
 } from "./model.ts";
-
-const OPS_POLL_MS = 3000;
+import { PasscodeGate } from "./PasscodeGate.tsx";
+import { useOpsBoard } from "./useOpsBoard.ts";
 
 type OpsBoardProps = { go: (path: string) => void };
 
 export function OpsBoard({ go }: OpsBoardProps) {
-  const [board, setBoard] = useState<OpsBoardView | null>(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { board, error, busy, needsPasscode, passcodeError, apply, chooseDate, submitPasscode } = useOpsBoard();
   const [flash, setFlash] = useState<ReadonlySet<string>>(new Set());
   const seen = useRef(new Map<string, string>());
-  const ticket = useRef(0);
-  const loaded = useRef(false);
-
-  useEffect(() => {
-    let ignore = false;
-    const pull = (background: boolean) => {
-      if (background && document.visibilityState === "hidden") return;
-      const generation = ticket.current;
-      void (async () => {
-        try {
-          const response = await fetch("/api/state", { headers: { accept: "application/json" } });
-          const payload = await readJson(response);
-          if (ignore || generation !== ticket.current) return;
-          const parsed = response.ok ? parseOpsState(payload) : null;
-          if (!parsed) {
-            if (!loaded.current) {
-              setError(response.ok ? "We couldn't read Sunday." : errorText(payload, "The API did not answer."));
-            }
-            return;
-          }
-          loaded.current = true;
-          setError("");
-          setBoard(parsed);
-        } catch {
-          if (!ignore && generation === ticket.current && !loaded.current) setError("The API did not answer.");
-        }
-      })();
-    };
-    pull(false);
-    const timer = window.setInterval(() => pull(true), OPS_POLL_MS);
-    const wake = () => pull(true);
-    window.addEventListener("focus", wake);
-    document.addEventListener("visibilitychange", wake);
-    return () => {
-      ignore = true;
-      ticket.current += 1;
-      window.clearInterval(timer);
-      window.removeEventListener("focus", wake);
-      document.removeEventListener("visibilitychange", wake);
-    };
-  }, []);
 
   useEffect(() => {
     if (!board) return;
     const changed = new Set<string>();
     for (const person of board.roster) {
-      const signature = `${person.sunday}|${person.shortPlace ?? ""}|${person.pay?.perCleaner ?? ""}`;
+      const signature = `${board.serviceDate}|${person.sunday}|${person.shortPlace ?? ""}|${person.pay?.perCleaner ?? ""}`;
       const previous = seen.current.get(person.id);
-      if (previous !== undefined && previous !== signature) changed.add(person.id);
+      if (previous !== undefined && previous !== signature && previous.startsWith(`${board.serviceDate}|`)) changed.add(person.id);
       seen.current.set(person.id, signature);
     }
     if (changed.size === 0) return;
@@ -79,36 +36,6 @@ export function OpsBoard({ go }: OpsBoardProps) {
     const timer = window.setTimeout(() => setFlash(new Set()), 900);
     return () => window.clearTimeout(timer);
   }, [board]);
-
-  async function apply(path: string, body: unknown) {
-    if (busy) return;
-    const current = ++ticket.current;
-    setBusy(true);
-    setError("");
-    try {
-      const response = await fetch(path, {
-        method: "POST",
-        headers: { accept: "application/json", "content-type": "application/json" },
-        body: JSON.stringify(body),
-      });
-      const payload = await readJson(response);
-      if (current !== ticket.current) return;
-      if (!response.ok) {
-        setError(errorText(payload, "That did not go through."));
-        return;
-      }
-      const parsed = parseOpsState(payload);
-      if (!parsed) {
-        setError("We couldn't read Sunday.");
-        return;
-      }
-      setBoard(parsed);
-    } catch {
-      if (current === ticket.current) setError("The API did not answer.");
-    } finally {
-      if (current === ticket.current) setBusy(false);
-    }
-  }
 
   const droppable = board?.jobs.filter((job) => dropTargetId(job)) ?? [];
   const headerDrop = droppable.length === 1 ? droppable[0] : null;
@@ -134,59 +61,73 @@ export function OpsBoard({ go }: OpsBoardProps) {
           Spiffy
           <span>Operations</span>
         </a>
-        <button className="nav-quiet" type="button" disabled={busy} onClick={() => void apply("/api/demo/reset", {})}>
-          Reset demo
-        </button>
+        <span className="nav-r">
+          <a
+            className="nav-link"
+            href="/crew"
+            onClick={(event) => {
+              if (modifiedClick(event)) return;
+              event.preventDefault();
+              go("/crew");
+            }}
+          >
+            Crew
+          </a>
+          <button className="nav-quiet" type="button" disabled={busy} onClick={() => void apply("/api/demo/reset", {})}>
+            Reset demo
+          </button>
+        </span>
       </header>
-      <div className="board">
-        <section className="board-q">
-          <div className="pane-h">
-            <h1>
-              Needs review <span className="count">{board?.needsReview ?? ""}</span>
-            </h1>
-          </div>
-          {error ? (
-            <p className="warn pad" role="alert">
-              {error}
-            </p>
-          ) : null}
-          {!board && !error ? <p className="quiet-status pad">Loading Sunday.</p> : null}
-          {board?.jobs.map((job) => (
-            <JobCard
-              key={job.id}
-              job={job}
-              busy={busy}
-              showDrop={!headerDrop && dropTargetId(job) !== null}
-              go={go}
-              onReview={(decision) => void apply(`/api/jobs/${encodeURIComponent(job.id)}/review`, { decision })}
-              onDrop={() => {
-                const target = dropTargetId(job);
-                if (!target) return;
-                void apply(`/api/jobs/${encodeURIComponent(job.id)}/simulate-drop`, { cleanerId: target });
-              }}
-            />
-          ))}
-        </section>
-        <section>
-          <div className="pane-h roster-pane">
-            <h2>{board?.serviceDateLabel ?? "Sunday"}</h2>
-            {headerDrop ? (
-              <button className="quiet-link" type="button" disabled={busy} onClick={() => dropJob(headerDrop)}>
-                Simulate drop
-              </button>
+      {needsPasscode ? <PasscodeGate error={passcodeError} onSubmit={submitPasscode} /> : null}
+      {needsPasscode ? null : (
+        <div className="board">
+          <section className="board-q">
+            <div className="pane-h">
+              <h1>
+                Needs review <span className="count">{board?.needsReview ?? ""}</span>
+              </h1>
+            </div>
+            {error ? (
+              <p className="warn pad" role="alert">
+                {error}
+              </p>
             ) : null}
-          </div>
-          <div className="roster-head">
-            <span>Cleaner</span>
-            <span>Status</span>
-            <span>Job</span>
-            <span>Pay</span>
-          </div>
-          {board?.roster.map((person) => (
-            <RosterLine key={person.id} person={person} flash={flash.has(person.id)} />
-          ))}
-        </section>
-      </div>
+            {!board && !error ? <p className="quiet-status pad">Loading the day.</p> : null}
+            {board?.jobs.map((job) => (
+              <JobCard
+                key={job.id}
+                job={job}
+                busy={busy}
+                showDrop={!headerDrop && dropTargetId(job) !== null}
+                go={go}
+                onReview={(decision) => void apply(`/api/jobs/${encodeURIComponent(job.id)}/review`, { decision })}
+                onDrop={() => dropJob(job)}
+                onProgress={(step) => void apply(`/api/jobs/${encodeURIComponent(job.id)}/progress`, { step })}
+              />
+            ))}
+          </section>
+          <section>
+            <div className="pane-h roster-pane">
+              <h2>{board?.serviceDateLabel ?? "Sunday"}</h2>
+              {headerDrop ? (
+                <button className="quiet-link" type="button" disabled={busy} onClick={() => dropJob(headerDrop)}>
+                  Simulate drop
+                </button>
+              ) : null}
+            </div>
+            {board ? <DateSwitch dates={board.dates} selected={board.serviceDate} onChoose={chooseDate} /> : null}
+            <div className="roster-head">
+              <span>Cleaner</span>
+              <span>Status</span>
+              <span>Job</span>
+              <span>Pay</span>
+            </div>
+            {board?.roster.map((person) => (
+              <RosterLine key={person.id} person={person} flash={flash.has(person.id)} />
+            ))}
+          </section>
+        </div>
+      )}
     </>
   );
 }
@@ -198,6 +139,7 @@ function JobCard({
   go,
   onReview,
   onDrop,
+  onProgress,
 }: {
   job: BoardJob;
   busy: boolean;
@@ -205,13 +147,16 @@ function JobCard({
   go: (path: string) => void;
   onReview: (decision: "approve" | "hold") => void;
   onDrop: () => void;
+  onProgress: (step: "on_the_way" | "done") => void;
 }) {
   const actions = reviewActions(job.status);
+  const progress = progressActions(job.status);
   const posture = postureLabel(job.status);
   const why = job.guestReviewNote ?? job.reviewMessages[0] ?? null;
   const extra = job.guestReviewNote ? job.reviewMessages : job.reviewMessages.slice(1);
   const log = operatorLog(job.updates);
   const held = job.status === "held";
+  const showActs = actions.approve || posture || held || showDrop || progress.onTheWay || progress.done;
 
   return (
     <article className="job-item">
@@ -226,7 +171,7 @@ function JobCard({
           <span>{why}</span>
         </p>
       ) : null}
-      {actions.approve || posture || held || showDrop ? (
+      {showActs ? (
         <div className="acts">
           {actions.approve ? (
             <button className="btn primary sm" type="button" disabled={busy} onClick={() => onReview("approve")}>
@@ -240,6 +185,16 @@ function JobCard({
           ) : null}
           {held ? <span className="held">On hold</span> : null}
           {posture ? <span className="held">{posture}</span> : null}
+          {progress.onTheWay ? (
+            <button className="btn sm" type="button" disabled={busy} onClick={() => onProgress("on_the_way")}>
+              On my way
+            </button>
+          ) : null}
+          {progress.done ? (
+            <button className="btn primary sm" type="button" disabled={busy} onClick={() => onProgress("done")}>
+              Done
+            </button>
+          ) : null}
           {showDrop ? (
             <button className="quiet-link" type="button" disabled={busy} onClick={onDrop}>
               Simulate drop
@@ -309,21 +264,4 @@ function RosterLine({ person, flash }: { person: RosterRow; flash: boolean }) {
 
 function modifiedClick(event: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; button: number }): boolean {
   return event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0;
-}
-
-async function readJson(response: Response): Promise<unknown> {
-  const text = await response.text();
-  if (!text) return null;
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return null;
-  }
-}
-
-function errorText(payload: unknown, fallback: string): string {
-  if (!payload || typeof payload !== "object" || Array.isArray(payload) || !("error" in payload)) return fallback;
-  const error = payload.error;
-  if (typeof error !== "string" || !error.includes(" ")) return fallback;
-  return error.trim();
 }

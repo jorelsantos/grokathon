@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { MissingBooking } from "./QuoteScreen.tsx";
 import { useCustomerJob } from "./useJob.ts";
 import {
   TRACK_STEPS,
@@ -24,7 +23,24 @@ export function TrackScreen({ jobId, go }: TrackScreenProps) {
     seenUpdate.current = topUpdate;
     if (previous && previous !== topUpdate) setFreshUpdate(topUpdate);
   }, [topUpdate]);
-  if (loaded.missing) return <MissingBooking go={go} />;
+  if (loaded.missing) {
+    return (
+      <main className="track fadein">
+        <h1>This demo was reset. Start a new booking.</h1>
+        <a
+          className="btn primary"
+          href="/"
+          onClick={(event) => {
+            if (modifiedClick(event)) return;
+            event.preventDefault();
+            go("/");
+          }}
+        >
+          Start a new booking
+        </a>
+      </main>
+    );
+  }
   const job = loaded.job;
   if (!job) {
     return (
@@ -141,6 +157,10 @@ export function TrackScreen({ jobId, go }: TrackScreenProps) {
       </aside>
     </div>
   );
+}
+
+function modifiedClick(event: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; button: number }): boolean {
+  return event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0;
 }
 
 function markerAt(step: number, count: number): { width: string; left: string } {

@@ -1,7 +1,9 @@
+import { dateLabel, serviceDatesFrom } from "../domain/dates.ts";
 import { formatDollars, formatHours, formatPrice, shortPlace } from "../domain/money.ts";
 import {
   CANCEL_POLICY,
   addOnLabel,
+  benchRoster,
   homeHint,
   homeLabel,
   jobStatus,
@@ -89,8 +91,8 @@ export function customerJob(state: DemoState, job: Job) {
     cancelPolicy: CANCEL_POLICY,
     arrivalWindow: job.arrivalWindow,
     whenLabel: job.whenLabel,
-    serviceDate: state.serviceDate,
-    serviceDateLabel: state.serviceDateLabel,
+    serviceDate: job.serviceDate,
+    serviceDateLabel: dateLabel(job.serviceDate),
     crew: crewView(state, job, false),
     crewNote: job.crewNote,
     updates: job.updates.map((update) => ({ at: update.at, label: update.label, text: update.text })),
@@ -113,26 +115,34 @@ export function opsJob(state: DemoState, job: Job) {
     supplies: job.supplies,
     routeNote: job.routeNote,
     automation: { intake: job.automation.intake, dispatch: job.automation.dispatch },
+    payout: job.payout,
   };
 }
 
-export function opsState(state: DemoState) {
-  const jobs = state.jobs.map((job) => opsJob(state, job));
+export function opsState(state: DemoState, date = state.serviceDate, today = new Date()) {
+  const jobs = state.jobs.filter((job) => job.serviceDate === date);
+  const day = state.roster[date] ?? benchRoster();
+  const dates = offeredDates(state, today);
   return {
     service: "Spiffy",
     market: state.market,
-    serviceDate: state.serviceDate,
-    serviceDateLabel: state.serviceDateLabel,
+    serviceDate: date,
+    serviceDateLabel: dateLabel(date),
+    dates: dates.map((value) => ({ date: value, label: dateLabel(value) })),
     dispatchPhone: state.dispatchPhone,
     cancelPolicy: CANCEL_POLICY,
-    needsReview: state.jobs.filter((job) => jobStatus(job) === "needs_review").length,
+    needsReview: jobs.filter((job) => jobStatus(job) === "needs_review").length,
     roster: state.cleaners.map((cleaner) => {
-      const job = state.jobs.find((item) => item.crewIds.includes(cleaner.id));
+      const status = day[cleaner.id] ?? "bench";
+      const job =
+        status === "assigned"
+          ? jobs.find((item) => item.progress !== "done" && item.crewIds.includes(cleaner.id))
+          : undefined;
       return {
         id: cleaner.id,
         name: cleaner.name,
         phone: cleaner.phone,
-        sunday: cleaner.sunday,
+        sunday: status,
         lead: job?.leadId === cleaner.id,
         jobId: job?.id ?? null,
         shortPlace: job ? shortPlace(job.address) : null,
@@ -144,6 +154,15 @@ export function opsState(state: DemoState) {
           : null,
       };
     }),
-    jobs,
+    jobs: jobs.map((job) => opsJob(state, job)),
   };
+}
+
+function offeredDates(state: DemoState, today: Date): string[] {
+  const values = new Set<string>([
+    state.serviceDate,
+    ...serviceDatesFrom(today),
+    ...state.jobs.map((job) => job.serviceDate),
+  ]);
+  return [...values].sort();
 }

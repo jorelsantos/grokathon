@@ -88,7 +88,21 @@ export type Update = {
   text: string;
 };
 
-export type JobStatus = "quoted" | "needs_review" | "confirmed" | "dispatched" | "held";
+export type JobStatus =
+  | "quoted"
+  | "needs_review"
+  | "confirmed"
+  | "dispatched"
+  | "on_the_way"
+  | "done"
+  | "held";
+
+export type JobProgress = "on_the_way" | "done";
+
+export type Payout = {
+  crewCents: number;
+  perCleanerCents: number;
+};
 
 export type AutomationStatus = "grok" | "waiting" | "local_fallback" | "not_wired";
 
@@ -101,8 +115,13 @@ export type Cleaner = {
   id: RosterId;
   name: string;
   phone: string | null;
-  sunday: SundayStatus;
 };
+
+export function benchRoster(): Record<RosterId, SundayStatus> {
+  const roster = {} as Record<RosterId, SundayStatus>;
+  for (const id of ROSTER_IDS) roster[id] = "bench";
+  return roster;
+}
 
 export type Job = {
   id: string;
@@ -138,6 +157,9 @@ export type Job = {
   crewNote: string;
   updates: Update[];
   automation: JobAutomation;
+  serviceDate: string;
+  progress: JobProgress | null;
+  payout: Payout | null;
 };
 
 export type DemoState = {
@@ -146,6 +168,7 @@ export type DemoState = {
   serviceDateLabel: string;
   dispatchPhone: string;
   cleaners: Cleaner[];
+  roster: Record<string, Record<RosterId, SundayStatus>>;
   jobs: Job[];
 };
 
@@ -168,15 +191,12 @@ export function assertNever(value: never): never {
   throw new Error(`Unexpected value: ${String(value)}`);
 }
 
-export function jobStatus(job: Pick<Job, "confirmed" | "dispatchLocked" | "review">): JobStatus {
-  if (job.review.required) {
-    if (job.review.decision === "held") return "held";
-    if (job.dispatchLocked) return "dispatched";
-    if (job.review.decision === "pending") return "needs_review";
-    if (job.confirmed) return "confirmed";
-    return "quoted";
-  }
+export function jobStatus(job: Pick<Job, "confirmed" | "dispatchLocked" | "review" | "progress">): JobStatus {
+  if (job.review.required && job.review.decision === "held") return "held";
+  if (job.dispatchLocked && job.progress === "done") return "done";
+  if (job.dispatchLocked && job.progress === "on_the_way") return "on_the_way";
   if (job.dispatchLocked) return "dispatched";
+  if (job.review.required && job.review.decision === "pending") return "needs_review";
   if (job.confirmed) return "confirmed";
   return "quoted";
 }

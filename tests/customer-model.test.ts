@@ -58,6 +58,7 @@ function job(overrides: Partial<CustomerJob> = {}): CustomerJob {
     cancelPolicy: CANCEL_POLICY,
     arrivalWindow: "10:00–10:30 AM",
     whenLabel: "10:00 AM",
+    serviceDate: "2026-12-06",
     serviceDateLabel: "Sunday, Dec 6",
     crewNote: "Broken glass by patio",
     crew: [],
@@ -71,6 +72,7 @@ describe("routes", () => {
   it("maps the customer and ops paths", () => {
     expect(routeFromPath("/")).toEqual({ name: "inquiry" });
     expect(routeFromPath("/ops")).toEqual({ name: "ops" });
+    expect(routeFromPath("/crew")).toEqual({ name: "crew" });
     expect(routeFromPath("/quote/job_abc/")).toEqual({ name: "quote", jobId: "job_abc" });
     expect(routeFromPath("/track/job%20a")).toEqual({ name: "track", jobId: "job a" });
     expect(routeFromPath("/missing")).toEqual({ name: "inquiry" });
@@ -171,6 +173,10 @@ describe("quote view", () => {
     expect(trackStep("needs_review")).toBe(-1);
     expect(trackStep("confirmed")).toBe(0);
     expect(trackStep("dispatched")).toBe(1);
+    expect(trackStep("on_the_way")).toBe(2);
+    expect(trackStep("done")).toBe(3);
+    expect(trackHeadline(job({ status: "on_the_way" }))).toBe("On the way, 10:00–10:30 AM");
+    expect(trackHeadline(job({ status: "done" }))).toBe("Done Cleanup complete.");
     expect(
       companionLine([
         { name: "Maya", lead: true },
@@ -224,6 +230,7 @@ describe("customer payload", () => {
       cancelPolicy: CANCEL_POLICY,
       arrivalWindow: "10:00–10:30 AM",
       whenLabel: "10:00 AM",
+      serviceDate: "2026-12-06",
       serviceDateLabel: "Sunday, Dec 6",
       crewNote: "Broken glass by patio",
       callback_token: "callback-secret-token-xyz",
