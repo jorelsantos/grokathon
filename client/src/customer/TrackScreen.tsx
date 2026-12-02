@@ -1,4 +1,6 @@
+import { motion, useReducedMotion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { crisp } from "../craft.tsx";
 import { useCustomerJob } from "./useJob.ts";
 import {
   TRACK_STEPS,
@@ -66,7 +68,6 @@ export function TrackScreen({ jobId, go }: TrackScreenProps) {
   const lead = leadContact(job.crew);
   const withCrew = companionLine(job.crew);
   const facts = bookingFacts(job, { includeArrival: title.secondary === null });
-  const marker = step < 0 ? null : markerAt(step, TRACK_STEPS.length);
 
   return (
     <div className="live fadein">
@@ -89,14 +90,7 @@ export function TrackScreen({ jobId, go }: TrackScreenProps) {
               </p>
             ))}
         <div className="prog">
-          <div className="line" aria-hidden="true">
-            {marker ? (
-              <>
-                <i style={{ width: marker.width }} />
-                <b style={{ left: marker.left }} />
-              </>
-            ) : null}
-          </div>
+          <TrackerLine step={step} count={TRACK_STEPS.length} />
           <ol className="steps">
             {TRACK_STEPS.map((label, index) => {
               const complete = index < step || job.status === "done";
@@ -107,11 +101,7 @@ export function TrackScreen({ jobId, go }: TrackScreenProps) {
                   className={current ? "on" : complete ? "done" : undefined}
                   aria-current={current ? "step" : undefined}
                 >
-                  {complete ? (
-                    <span className="mark" aria-hidden="true">
-                      ✓
-                    </span>
-                  ) : null}
+                  {complete ? <StepCheck /> : null}
                   {label}
                 </li>
               );
@@ -177,9 +167,60 @@ function modifiedClick(event: { metaKey: boolean; ctrlKey: boolean; shiftKey: bo
   return event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0;
 }
 
-function markerAt(step: number, count: number): { width: string; left: string } {
-  const last = count - 1;
-  const pct = last === 0 ? 0 : (step / last) * 100;
-  const left = pct >= 100 ? "calc(100% - 13px)" : pct <= 0 ? "0px" : `calc(${pct}% - 6px)`;
-  return { width: `${pct}%`, left };
+const NODE = 13;
+
+function TrackerLine({ step, count }: { step: number; count: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const measure = () => {
+      const next = el.getBoundingClientRect().width;
+      setWidth((current) => (Math.abs(current - next) < 0.5 ? current : next));
+    };
+    measure();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  const visible = step >= 0;
+  const last = Math.max(1, count - 1);
+  const ratio = visible ? Math.min(1, Math.max(0, step / last)) : 0;
+  const x = nodeX(width, ratio);
+  return (
+    <div className="line" ref={ref} aria-hidden="true">
+      {visible ? (
+        <motion.span className="line-fill" style={{ originX: 0 }} initial={false} animate={{ scaleX: ratio }} transition={crisp} />
+      ) : null}
+      {visible ? <motion.span className="line-node" initial={false} animate={{ x }} transition={crisp} /> : null}
+    </div>
+  );
+}
+
+function nodeX(width: number, ratio: number): number {
+  if (width <= 0) return 0;
+  if (ratio >= 1) return Math.max(0, width - NODE);
+  if (ratio <= 0) return 0;
+  return Math.max(0, width * ratio - NODE / 2);
+}
+
+function StepCheck() {
+  const reduce = useReducedMotion() === true;
+  return (
+    <svg className="step-check mark" viewBox="0 0 14 14" aria-hidden="true">
+      <motion.path
+        d="M2.6 7.3 5.5 10.2 11.4 3.8"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.6"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        initial={{ pathLength: reduce ? 1 : 0 }}
+        animate={{ pathLength: 1 }}
+        transition={reduce ? { duration: 0 } : { duration: 0.28, ease: [0.32, 0.72, 0, 1] }}
+      />
+    </svg>
+  );
 }

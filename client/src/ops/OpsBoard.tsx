@@ -1,9 +1,12 @@
+import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
+import { assertNever } from "../../../domain/types.ts";
+import { PriceFlow, Wordmark, centsFromPrice, press } from "../craft.tsx";
 import { DateSwitch } from "./DateSwitch.tsx";
 import {
   automationLine,
+  checkedMark,
   crewPayLine,
-  dotKind,
   dropTargetId,
   operatorLog,
   postureLabel,
@@ -13,6 +16,7 @@ import {
   sundayLabel,
   type BoardJob,
   type RosterRow,
+  type SundayStatus,
 } from "./model.ts";
 import { PasscodeGate } from "./PasscodeGate.tsx";
 import { useOpsBoard } from "./useOpsBoard.ts";
@@ -60,8 +64,8 @@ export function OpsBoard({ go }: OpsBoardProps) {
             go("/");
           }}
         >
-          Spiffy
-          <span>Operations</span>
+          <Wordmark />
+          <span className="wm-quiet">Operations</span>
         </a>
         <span className="nav-r">
           <button className="nav-quiet" type="button" disabled={busy} onClick={() => void apply("/api/demo/reset", {})}>
@@ -148,6 +152,7 @@ function JobCard({
   const why = job.guestReviewNote ?? job.reviewMessages[0] ?? null;
   const extra = job.guestReviewNote ? job.reviewMessages : job.reviewMessages.slice(1);
   const log = operatorLog(job.updates);
+  const checked = checkedMark(job.updates);
   const held = job.status === "held";
   const showActs = actions.approve || posture || held || showDrop || progress.onTheWay || progress.done;
 
@@ -158,18 +163,15 @@ function JobCard({
         {job.homeLabel} · {job.guestLabel} guests · ${job.total}
       </p>
       <p className="aside-line">{automationLine(job.automation)}</p>
-      {why ? (
-        <p className="why">
-          <i className="dot r" aria-hidden="true" />
-          <span>{why}</span>
-        </p>
-      ) : null}
+      {checked ? <p className="micro">{checked}</p> : null}
+      {job.guestReviewNote ? <p className="micro flag">Note mismatch</p> : null}
+      {why ? <p className="aside-line">{why}</p> : null}
       {showActs ? (
         <div className="acts">
           {actions.approve ? (
-            <button className="btn primary sm" type="button" disabled={busy} onClick={() => onReview("approve")}>
+            <motion.button className="btn primary sm" type="button" disabled={busy} onClick={() => onReview("approve")} {...press}>
               Approve & dispatch
-            </button>
+            </motion.button>
           ) : null}
           {actions.hold ? (
             <button className="textlink" type="button" disabled={busy} onClick={() => onReview("hold")}>
@@ -179,14 +181,14 @@ function JobCard({
           {held ? <span className="held">On hold</span> : null}
           {posture ? <span className="held">{posture}</span> : null}
           {progress.onTheWay ? (
-            <button className="btn" type="button" disabled={busy} onClick={() => onProgress("on_the_way")}>
+            <motion.button className="btn" type="button" disabled={busy} onClick={() => onProgress("on_the_way")} {...press}>
               On my way
-            </button>
+            </motion.button>
           ) : null}
           {progress.done ? (
-            <button className="btn primary" type="button" disabled={busy} onClick={() => onProgress("done")}>
+            <motion.button className="btn primary" type="button" disabled={busy} onClick={() => onProgress("done")} {...press}>
               Done
-            </button>
+            </motion.button>
           ) : null}
           {showDrop ? (
             <button className="quiet-link" type="button" disabled={busy} onClick={onDrop}>
@@ -208,10 +210,12 @@ function JobCard({
           {line}
         </p>
       ))}
-      {pay ? (
-        <p className="aside-line pay-strong">{pay}</p>
+      {pay && job.pay.crewPay ? (
+        <p className="aside-line pay-strong nums">
+          <PriceFlow cents={centsFromPrice(job.pay.crewPay)} /> crew · <PriceFlow cents={centsFromPrice(job.pay.perCleaner)} /> each
+        </p>
       ) : (
-        <p className="aside-line">
+        <p className="aside-line nums">
           ${job.pay.perCleaner} each · ${job.pay.hourly}/hr
         </p>
       )}
@@ -246,13 +250,10 @@ function RosterLine({ person, flash }: { person: RosterRow; flash: boolean }) {
   const assigned = person.sunday === "assigned";
   return (
     <div className={flash ? "roster-row flash" : "roster-row"}>
-      <span className="nm">
-        <i className={`dot ${dotKind(person.sunday)}`} aria-hidden="true" />
-        {person.name}
-      </span>
-      <span>{sundayLabel(person.sunday)}</span>
+      <span className="nm">{person.name}</span>
+      <span className={statusClass(person.sunday)}>{sundayLabel(person.sunday)}</span>
       <span className={assigned ? undefined : "faint"}>{person.shortPlace ?? "—"}</span>
-      <span className={assigned ? undefined : "faint"}>
+      <span className={assigned ? "nums" : "faint nums"}>
         {person.pay ? (
           <>
             ${person.pay.perCleaner}
@@ -264,6 +265,18 @@ function RosterLine({ person, flash }: { person: RosterRow; flash: boolean }) {
       </span>
     </div>
   );
+}
+
+function statusClass(status: SundayStatus): string {
+  switch (status) {
+    case "assigned":
+      return "micro ink";
+    case "bench":
+    case "off":
+      return "micro";
+    default:
+      return assertNever(status);
+  }
 }
 
 function modifiedClick(event: { metaKey: boolean; ctrlKey: boolean; shiftKey: boolean; altKey: boolean; button: number }): boolean {

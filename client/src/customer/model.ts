@@ -414,13 +414,6 @@ function priceQuoteFor(homeSize: HomeSize, tier: GuestTier, addOnIds: readonly A
   };
 }
 
-export function rollCents(from: number, to: number, progress: number): number {
-  const p = Math.min(1, Math.max(0, progress));
-  const eased = 1 - (1 - p) ** 4;
-  const dollars = from / 100 + ((to - from) / 100) * eased;
-  return Math.round(dollars) * 100;
-}
-
 export function nextQuotePhase(phase: QuotePhase, event: "continue" | "back" | "edit-addons"): QuotePhase {
   switch (event) {
     case "continue":

@@ -1,6 +1,8 @@
+import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { formatPrice } from "../../../domain/money.ts";
 import { ADD_ON_IDS, type AddOnId } from "../../../domain/types.ts";
+import { PriceFlow, press, reveal } from "../craft.tsx";
 import { confirmJob, postInquiry } from "./api.ts";
 import { CheckIcon, ChevronIcon } from "./icons.tsx";
 import {
@@ -16,7 +18,6 @@ import {
   noticeLines,
   policyText,
   rememberDraft,
-  rollCents,
   sameAddOns,
   tierBumpLine,
   whenLine,
@@ -38,7 +39,8 @@ export function QuoteScreen({ jobId, go }: QuoteScreenProps) {
   const [pending, setPending] = useState(false);
   const job = loaded.job;
   const selected = addOns ?? job?.addOnIds ?? [];
-  const amount = useRollingDollars(job ? displayQuote(job, selected).totalCents : null);
+  const targetCents = job ? displayQuote(job, selected).totalCents : null;
+  const shownCents = useRolledCents(targetCents);
 
   useEffect(() => {
     setPhase("continue");
@@ -140,7 +142,13 @@ export function QuoteScreen({ jobId, go }: QuoteScreenProps) {
           Edit details
         </button>
         <h1 className="title">Review your booking</h1>
-        {intakeLine ? <p className="intake-status">{intakeLine}</p> : null}
+        <AnimatePresence initial={false} mode="wait">
+          {intakeLine ? (
+            <motion.p key={intakeLine} className="intake-status" {...reveal}>
+              {intakeLine}
+            </motion.p>
+          ) : null}
+        </AnimatePresence>
         <Detail label="Where" value={booking.address || "Ann Arbor"} />
         <Detail label="Home" value={homeGuestLine(booking.homeSize, booking.guestTier)} />
         {guests ? <Detail label="Guests" value={guests} /> : null}
@@ -177,8 +185,8 @@ export function QuoteScreen({ jobId, go }: QuoteScreenProps) {
         </button>
       </div>
       <aside className="card">
-        <div className="total" aria-label={`$${amount} flat price`}>
-          <span>${amount}</span>
+        <div className="total" aria-label={`$${formatPrice(shownCents ?? price.totalCents)} flat price`}>
+          <PriceFlow cents={price.totalCents} />
           <small>flat price</small>
         </div>
         <div className="lines">
@@ -201,12 +209,13 @@ export function QuoteScreen({ jobId, go }: QuoteScreenProps) {
             </div>
           </>
         ) : null}
-        <button
+        <motion.button
           className={phase === "confirm" ? "btn primary cta phase-confirm" : "btn primary cta"}
           type="button"
           aria-label={phase === "confirm" ? "Confirm booking" : "Continue"}
           disabled={pending || (phase === "confirm" && !accepted)}
           onClick={() => void onPrimary()}
+          {...press}
         >
           <span className="lbl continue" aria-hidden="true">
             Continue
@@ -214,7 +223,7 @@ export function QuoteScreen({ jobId, go }: QuoteScreenProps) {
           <span className="lbl confirm" aria-hidden="true">
             Confirm booking
           </span>
-        </button>
+        </motion.button>
         {phase === "confirm" ? (
           <button
             className="quiet"
@@ -237,6 +246,38 @@ export function QuoteScreen({ jobId, go }: QuoteScreenProps) {
   );
 }
 
+function useRolledCents(cents: number | null): number | null {
+  const [shown, setShown] = useState(cents);
+  const from = useRef(cents);
+  useEffect(() => {
+    if (cents === null) return undefined;
+    const startValue = from.current;
+    if (startValue === null || startValue === cents || !canRoll()) {
+      from.current = cents;
+      setShown((current) => (current === cents ? current : cents));
+      return undefined;
+    }
+    const start = performance.now();
+    let frame = 0;
+    const step = (now: number) => {
+      const t = Math.min(1, (now - start) / 480);
+      const eased = 1 - (1 - t) ** 3;
+      const next = Math.round(startValue / 100 + ((cents - startValue) / 100) * eased) * 100;
+      from.current = next;
+      setShown(next);
+      if (t < 1) frame = window.requestAnimationFrame(step);
+    };
+    frame = window.requestAnimationFrame(step);
+    return () => window.cancelAnimationFrame(frame);
+  }, [cents]);
+  return shown;
+}
+
+function canRoll(): boolean {
+  if (typeof HTMLElement === "undefined" || typeof HTMLElement.prototype.animate !== "function") return false;
+  return typeof window.matchMedia !== "function" || !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 function Detail({ label, value }: { label: string; value: string }) {
   return (
     <div className="d">
@@ -246,36 +287,6 @@ function Detail({ label, value }: { label: string; value: string }) {
       </div>
     </div>
   );
-}
-
-function useRollingDollars(cents: number | null): string {
-  const [animated, setAnimated] = useState<number | null>(null);
-  const shown = useRef<number | null>(null);
-  useEffect(() => {
-    if (cents === null) return undefined;
-    const from = shown.current;
-    if (from === null || from === cents || prefersReducedMotion()) {
-      shown.current = cents;
-      setAnimated(null);
-      return undefined;
-    }
-    const start = performance.now();
-    let frame = 0;
-    const step = (now: number) => {
-      const progress = Math.min(1, (now - start) / 450);
-      const next = progress === 1 ? cents : rollCents(from, cents, progress);
-      shown.current = next;
-      setAnimated(progress === 1 ? null : next);
-      if (progress < 1) frame = window.requestAnimationFrame(step);
-    };
-    frame = window.requestAnimationFrame(step);
-    return () => window.cancelAnimationFrame(frame);
-  }, [cents]);
-  return formatPrice(animated ?? cents ?? 0);
-}
-
-function prefersReducedMotion(): boolean {
-  return typeof window.matchMedia === "function" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 }
 
 export function MissingBooking({ go }: { go: (path: string) => void }) {

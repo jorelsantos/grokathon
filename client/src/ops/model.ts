@@ -132,17 +132,12 @@ export function sundayLabel(status: SundayStatus): string {
   }
 }
 
-export function dotKind(status: SundayStatus): "a" | "b" | "o" {
-  switch (status) {
-    case "assigned":
-      return "a";
-    case "bench":
-      return "b";
-    case "off":
-      return "o";
-    default:
-      return assertNever(status);
-  }
+const GROK_CHECKED = "Grok Bot checked the note.";
+
+export function checkedMark(updates: readonly { label: string; text: string }[]): string | null {
+  const hit = updates.find((update) => update.text === GROK_CHECKED);
+  if (!hit) return null;
+  return `Grok checked · ${hit.label}`;
 }
 
 export function automationLabel(status: AutomationStatus): string {

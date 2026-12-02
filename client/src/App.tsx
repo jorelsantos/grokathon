@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Wordmark } from "./craft.tsx";
 import { InquiryScreen } from "./customer/InquiryScreen.tsx";
 import { QuoteScreen } from "./customer/QuoteScreen.tsx";
 import { TrackScreen } from "./customer/TrackScreen.tsx";
@@ -42,7 +43,7 @@ export function App() {
               go("/");
             }}
           >
-            Spiffy
+            <Wordmark />
           </a>
           {route.name === "track" ? null : (
             <div className="nav-r">

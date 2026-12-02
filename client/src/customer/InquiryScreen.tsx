@@ -1,7 +1,9 @@
-import { useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { useState, type ReactNode } from "react";
 import { checkAddress, confirmLine } from "../../../domain/address.ts";
 import { dateLabel, serviceDateChoices } from "../../../domain/dates.ts";
 import { ADD_ON_IDS, GUEST_TIERS, HOME_SIZES, homeHint, homeLabel, type AddOnId } from "../../../domain/types.ts";
+import { crisp, press, reveal } from "../craft.tsx";
 import { postInquiry } from "./api.ts";
 import { CheckIcon, ChevronIcon, UpIcon } from "./icons.tsx";
 import {
@@ -87,12 +89,12 @@ export function InquiryScreen({ go }: InquiryScreenProps) {
             onChange={(event) => commit({ ...draft, note: event.target.value })}
           />
           <div className="bar">
-            <button className="send" type="submit" disabled={pending}>
+            <motion.button className="send" type="submit" disabled={pending} {...press}>
               Get instant quote
               <span className="ar" aria-hidden="true">
                 <UpIcon />
               </span>
-            </button>
+            </motion.button>
           </div>
         </div>
         <div className="samples">
@@ -116,47 +118,41 @@ export function InquiryScreen({ go }: InquiryScreenProps) {
           </button>
         </div>
         <div className="quick">
-          <div className="row" role="group" aria-label="Home size">
-            <span className="l">Home size</span>
-            {HOME_SIZES.map((id) => (
-              <button
-                key={id}
-                className={draft.homeSize === id ? "opt sel" : "opt"}
-                type="button"
-                aria-pressed={draft.homeSize === id}
-                onClick={() => commit({ ...draft, homeSize: id })}
+          <Segmented
+            label="Home size"
+            layoutId="home-size"
+            value={draft.homeSize}
+            options={HOME_SIZES.map((id) => ({ id, label: homeLabel(id) }))}
+            onPick={(homeSize) => commit({ ...draft, homeSize })}
+            aside={hint ? <span className="s">{hint}</span> : null}
+          />
+          <Segmented
+            label="Guest count"
+            layoutId="guest-count"
+            value={draft.guestTier}
+            options={GUEST_TIERS.map((id) => ({ id, label: guestLabel(id) }))}
+            onPick={(guestTier) => commit({ ...draft, guestTier })}
+          />
+          <AnimatePresence initial={false}>
+            {guestHint ? (
+              <motion.p
+                key="guest-hint"
+                className="field-hint"
+                initial={reveal.initial}
+                animate={reveal.animate}
+                transition={reveal.transition}
               >
-                {homeLabel(id)}
-              </button>
-            ))}
-            {hint ? <span className="s">{hint}</span> : null}
-          </div>
-          <div className="row" role="group" aria-label="Guest count">
-            <span className="l">Guest count</span>
-            {GUEST_TIERS.map((id) => (
-              <button
-                key={id}
-                className={draft.guestTier === id ? "opt sel" : "opt"}
-                type="button"
-                aria-pressed={draft.guestTier === id}
-                onClick={() => commit({ ...draft, guestTier: id })}
-              >
-                {guestLabel(id)}
-              </button>
-            ))}
-          </div>
-          {guestHint ? (
-            <p className="field-hint">
-              {guestHint.message}{" "}
-              <button
-                className="inline-action"
-                type="button"
-                onClick={() => commit({ ...draft, guestTier: guestHint.tier })}
-              >
-                {guestHint.action}
-              </button>
-            </p>
-          ) : null}
+                {guestHint.message}{" "}
+                <button
+                  className="inline-action"
+                  type="button"
+                  onClick={() => commit({ ...draft, guestTier: guestHint.tier })}
+                >
+                  {guestHint.action}
+                </button>
+              </motion.p>
+            ) : null}
+          </AnimatePresence>
           <div className="row">
             <label className="l" htmlFor="address">
               Address
@@ -169,22 +165,27 @@ export function InquiryScreen({ go }: InquiryScreenProps) {
               onChange={(event) => commit({ ...draft, address: event.target.value, addressConfirmed: false })}
             />
           </div>
-          {address.ready ? (
-            <button
-              className="confirm-line"
-              type="button"
-              role="checkbox"
-              aria-checked={draft.addressConfirmed}
-              onClick={() => commit({ ...draft, addressConfirmed: !draft.addressConfirmed })}
-            >
-              <span className={draft.addressConfirmed ? "cb on" : "cb"} aria-hidden="true">
-                <CheckIcon />
-              </span>
-              <span>{confirmLine(address.serviceAddress)}</span>
-            </button>
-          ) : draft.address.trim() ? (
-            <p className="field-hint">{address.hint}</p>
-          ) : null}
+          <AnimatePresence initial={false}>
+            {address.ready ? (
+              <motion.button
+                key="address-confirm"
+                className="confirm-line"
+                type="button"
+                role="checkbox"
+                aria-checked={draft.addressConfirmed}
+                initial={reveal.initial}
+                animate={reveal.animate}
+                transition={reveal.transition}
+                onClick={() => commit({ ...draft, addressConfirmed: !draft.addressConfirmed })}
+              >
+                <span className={draft.addressConfirmed ? "cb on" : "cb"} aria-hidden="true">
+                  <CheckIcon />
+                </span>
+                <span>{confirmLine(address.serviceAddress)}</span>
+              </motion.button>
+            ) : null}
+          </AnimatePresence>
+          {!address.ready && draft.address.trim() ? <p className="field-hint">{address.hint}</p> : null}
           <div className="row">
             <label className="l" htmlFor="service-date">
               Service date
@@ -284,4 +285,51 @@ function AddOnChoice({ id, on, mentioned, onToggle }: { id: AddOnId; on: boolean
 
 function trayStartsOpen(draft: InquiryDraft): boolean {
   return selectedAddOns(draft.note, draft.modes).length > 0 || draft.photos.length > 0;
+}
+
+function Segmented<T extends string>({
+  label,
+  layoutId,
+  value,
+  options,
+  onPick,
+  aside,
+}: {
+  label: string;
+  layoutId: string;
+  value: T | null;
+  options: readonly { id: T; label: string }[];
+  onPick: (id: T) => void;
+  aside?: ReactNode;
+}) {
+  return (
+    <div className="row seg" role="group" aria-label={label}>
+      <span className="l">{label}</span>
+      <span className="seg-pills">
+        {options.map((option) => {
+          const on = value === option.id;
+          return (
+            <button
+              key={option.id}
+              className={on ? "opt sel" : "opt"}
+              type="button"
+              aria-pressed={on}
+              onClick={() => onPick(option.id)}
+            >
+              {on ? (
+                <motion.span
+                  layoutId={layoutId}
+                  className="opt-glider"
+                  aria-hidden="true"
+                  transition={crisp}
+                />
+              ) : null}
+              <span className="opt-label">{option.label}</span>
+            </button>
+          );
+        })}
+      </span>
+      {aside}
+    </div>
+  );
 }

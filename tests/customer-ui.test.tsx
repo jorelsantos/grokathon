@@ -61,6 +61,7 @@ function textbox(name: RegExp | string): HTMLInputElement | HTMLTextAreaElement 
 describe("customer screens", () => {
   it("asks for the missing note before it calls the API", () => {
     render(<App />);
+    expect(screen.getByRole("link", { name: /Spiffy/ }).textContent).toContain("A2");
     fireEvent.click(screen.getByRole("button", { name: "Get instant quote" }));
     expect(screen.getByRole("alert").textContent).toBe("Describe the place and the party.");
     expect(calls.some((url) => url.includes("/api/"))).toBe(false);
@@ -198,6 +199,9 @@ describe("customer screens", () => {
     expect(screen.getByText("Intake: Demo mode · Dispatch: Demo mode")).toBeTruthy();
     expect(screen.getByText(/Large \/ Frat · 60\+ guests · \$648/)).toBeTruthy();
     expect(screen.getByText("Note says about 90 guests, not 25–60.")).toBeTruthy();
+    expect(screen.getByText("Note mismatch")).toBeTruthy();
+    expect(document.querySelector(".dot")).toBeNull();
+    expect(screen.getByRole("link", { name: /Spiffy/ }).textContent).toContain("A2");
     expect(screen.getByText("Broken glass by patio")).toBeTruthy();
     expect(screen.getByText("$129.60 each · $28.80/hr")).toBeTruthy();
     expect(roster("John")).toContain("Assigned");

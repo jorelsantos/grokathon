@@ -2,10 +2,10 @@
   --ink: #161616;
   --ink2: #575757;
   --ink3: #8c8c8c;
-  --line: #e8e8e5;
+  --line: #e5e7eb;
   --blue: #00274c;
   --blue2: #0b3a6b;
-  --maize: #ffcb05;
+  --maize: #f5b700;
   --amber: #b45309;
   --ease: cubic-bezier(0.32, 0.72, 0, 1);
 }
@@ -32,7 +32,7 @@ p { margin: 0; }
 
 h1, h2 { margin: 0; }
 
-:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+:focus-visible { outline: 2px solid var(--maize); outline-offset: 2px; }
 
 svg.i {
   width: 1em;
@@ -54,14 +54,33 @@ svg.i {
   border-bottom: 1px solid var(--line);
 }
 
-.wm { font-size: 22px; font-weight: 700; letter-spacing: -0.035em; }
+.wm {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--ink);
+}
 
-.wm span {
+.wm-name { font-weight: 700; letter-spacing: -0.03em; }
+
+.wm-a2 {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  font-weight: 550;
+  letter-spacing: 0.08em;
+  color: var(--ink3);
+  line-height: 0;
+  margin-left: 1px;
+  top: -0.15em;
+}
+
+.wm-quiet {
   font-weight: 500;
   color: var(--ink3);
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
   font-size: 16px;
-  margin-left: 10px;
 }
 
 .nav-r { display: flex; align-items: center; gap: 24px; font-size: 14px; color: var(--ink2); }
@@ -141,12 +160,10 @@ svg.i {
   font-size: 16px;
   white-space: nowrap;
   flex: none;
-  transition: transform 0.18s var(--ease), background 0.2s;
+  transition: background 0.2s;
 }
 
 .send:hover { background: var(--blue2); }
-
-.send:active { transform: scale(0.97); }
 
 .send:disabled { opacity: 0.55; }
 
@@ -180,7 +197,10 @@ svg.i {
 
 .row .s { margin-left: auto; font-size: 13px; color: var(--ink3); }
 
+.seg-pills { display: contents; }
+
 .opt {
+  position: relative;
   height: 38px;
   padding: 0 18px;
   border-radius: 999px;
@@ -189,17 +209,28 @@ svg.i {
   font-weight: 550;
   font-size: 14.5px;
   color: var(--ink2);
-  transition: border-color 0.2s var(--ease), color 0.2s var(--ease), box-shadow 0.2s var(--ease);
+  transition: border-color 0.18s var(--ease), color 0.18s var(--ease);
 }
 
 .opt:hover { border-color: #a9a9a5; color: var(--ink); }
 
 .opt.sel {
-  border-color: var(--ink);
-  box-shadow: inset 0 0 0 1px var(--ink);
+  border-color: transparent;
   color: var(--ink);
   background: #fff;
 }
+
+.opt-glider {
+  position: absolute;
+  inset: -1px;
+  border-radius: 999px;
+  border: 1px solid var(--ink);
+  box-shadow: inset 0 0 0 1px var(--ink);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.opt-label { position: relative; z-index: 1; }
 
 .addr {
   flex: 1;
@@ -490,10 +521,8 @@ svg.i {
   border: 1px solid #d3d3cf;
   background: #fff;
   color: var(--ink);
-  transition: transform 0.18s var(--ease), background 0.2s, opacity 0.2s;
+  transition: background 0.2s, opacity 0.2s;
 }
-
-.btn:active { transform: scale(0.97); }
 
 .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
 
@@ -568,18 +597,21 @@ svg.i {
   position: relative;
 }
 
-.line i {
+.line-fill {
   position: absolute;
   left: 0;
   top: 0;
+  width: 100%;
   height: 3px;
   background: var(--ink);
   border-radius: 2px;
+  transform-origin: left center;
 }
 
-.line b {
+.line-node {
   position: absolute;
   top: -5px;
+  left: 0;
   width: 13px;
   height: 13px;
   border-radius: 50%;
@@ -599,9 +631,11 @@ svg.i {
   color: var(--ink3);
 }
 
+.steps li { display: inline-flex; align-items: center; gap: 4px; }
+
 .steps .on, .steps .done { color: var(--ink); font-weight: 600; }
 
-.steps .mark { margin-right: 4px; }
+.step-check { width: 12px; height: 12px; flex: none; }
 
 .intake-status { margin: -6px 0 8px; color: var(--ink2); font-size: 15px; }
 
@@ -803,11 +837,7 @@ svg.i {
 
 .job-item h2 { font-size: 18px; font-weight: 650; letter-spacing: -0.015em; }
 
-.job-meta { color: var(--ink2); margin-top: 3px; }
-
-.why { display: flex; align-items: flex-start; margin-top: 16px; font-size: 14.5px; }
-
-.why .dot { margin-top: 6px; }
+.job-meta { color: var(--ink2); margin-top: 3px; font-variant-numeric: tabular-nums; }
 
 .aside-line { color: var(--ink2); font-size: 14.5px; line-height: 1.45; margin-top: 8px; }
 
@@ -828,22 +858,21 @@ svg.i {
 
 .olog { margin-top: 22px; }
 
-.dot {
-  width: 8px;
-  height: 8px;
-  border-radius: 50%;
-  display: inline-block;
-  margin-right: 10px;
-  flex: none;
+.micro {
+  margin: 14px 0 0;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink3);
+  font-variant-numeric: tabular-nums;
 }
 
-.dot.a { background: var(--ink); }
+.micro.ink { color: var(--ink); }
 
-.dot.b { background: transparent; border: 1.5px solid var(--ink); }
+.micro.flag { margin-bottom: 0; }
 
-.dot.o { background: #d0d0cc; }
-
-.dot.r { background: var(--amber); }
+.roster-row .micro { margin: 0; font-weight: 600; }
 
 .roster-head, .roster-row {
   display: grid;
@@ -863,7 +892,28 @@ svg.i {
 
 .faint { color: var(--ink3); }
 
-.pay-sub { color: var(--ink3); font-size: 13.5px; margin-left: 6px; }
+.pay-sub { color: var(--ink3); font-size: 13.5px; margin-left: 6px; font-variant-numeric: tabular-nums; }
+
+.nums, .aside-line, .up .e, .olog .e, .kv, .ao .p, .li, .d .v, .track .when, .track .price {
+  font-variant-numeric: tabular-nums;
+}
+
+.price-flow {
+  display: inline-grid;
+  font-variant-numeric: tabular-nums;
+}
+
+.price-face,
+.price-flow number-flow-react {
+  grid-area: 1 / 1;
+}
+
+.price-flow number-flow-react {
+  background: #fff;
+  font-variant-numeric: tabular-nums;
+}
+
+.page > *, .live > *, .board > * { min-width: 0; }
 
 @media (max-width: 980px) {
   .nav { padding: 0 20px; }
@@ -887,6 +937,18 @@ svg.i {
 }
 
 @media (max-width: 640px) {
+  .nav-r { gap: 14px; }
+  .wm { font-size: 20px; }
+  .seg { align-items: flex-start; }
+  .seg .l { width: auto; }
+  .seg-pills {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    width: 100%;
+  }
+  .seg .s { margin-left: 0; }
+  .opt { padding: 0 12px; }
   .box textarea { height: 168px; font-size: 17px; }
   .bar { flex-wrap: wrap; row-gap: 8px; }
   .send { margin-left: auto; }

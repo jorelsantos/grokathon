@@ -28,7 +28,6 @@ import {
   nextQuotePhase,
   noticeLines,
   preferredWindowFromJob,
-  rollCents,
   selectedAddOns,
   tierBumpLine,
   toWire,
@@ -213,10 +212,7 @@ describe("inquiry draft", () => {
 });
 
 describe("quote view", () => {
-  it("rolls the total in whole dollars and prices a toggled add-on", () => {
-    expect(rollCents(64800, 68700, 0)).toBe(64800);
-    expect(rollCents(64800, 68700, 1)).toBe(68700);
-    expect(rollCents(64800, 68700, 0.5)).toBe(68500);
+  it("prices a toggled add-on in whole dollars", () => {
     const priced = displayQuote(job(), ["dishes_kitchen", "inside_fridge"]);
     expect(priced.totalCents).toBe(68700);
     expect(priced.lines.map((line) => line.amount)).toEqual(["599", "49", "39"]);
