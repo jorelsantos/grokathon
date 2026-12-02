@@ -1,0 +1,147 @@
+import { formatDollars, formatHours, formatPrice, shortPlace } from "../domain/money.ts";
+import {
+  CANCEL_POLICY,
+  addOnLabel,
+  homeHint,
+  homeLabel,
+  jobStatus,
+  reviewReasonText,
+  type DemoState,
+  type Job,
+  type Quote,
+} from "../domain/types.ts";
+
+function quoteView(quote: Quote, includePay: boolean) {
+  const view = {
+    total: formatPrice(quote.totalCents),
+    totalCents: quote.totalCents,
+    base: formatPrice(quote.baseCents),
+    addOns: formatPrice(quote.addOnCents),
+    cleanerCount: quote.cleanerCount,
+    durationMinutes: quote.durationMinutes,
+    durationHours: formatHours(quote.durationMinutes),
+    lines: quote.lines.map((line) => ({ label: line.label, amount: formatPrice(line.amountCents) })),
+    included: quote.included,
+    priceKind: "flat" as const,
+  };
+  if (!includePay) return view;
+  return {
+    ...view,
+    crewPay: formatDollars(quote.crewCents),
+    perCleaner: formatDollars(quote.perCleanerCents),
+    hourly: formatDollars(quote.hourlyCents),
+  };
+}
+
+function addOnView(job: Job) {
+  return job.addOns.map((id) => {
+    const line = job.quote.lines.find((item) => item.label === addOnLabel(id));
+    return {
+      id,
+      label: addOnLabel(id),
+      price: formatPrice(line?.amountCents ?? 0),
+    };
+  });
+}
+
+function crewView(state: DemoState, job: Job, showPay: boolean) {
+  return job.crewIds.map((id) => {
+    const cleaner = state.cleaners.find((person) => person.id === id);
+    const lead = job.leadId === id;
+    return {
+      id,
+      name: cleaner?.name ?? id,
+      lead,
+      phone: lead ? (cleaner?.phone ?? null) : null,
+      ...(showPay
+        ? {
+            pay: {
+              perCleaner: formatDollars(job.quote.perCleanerCents),
+              hourly: formatDollars(job.quote.hourlyCents),
+            },
+          }
+        : {}),
+    };
+  });
+}
+
+export function customerJob(state: DemoState, job: Job) {
+  return {
+    id: job.id,
+    status: jobStatus(job),
+    address: job.address,
+    shortPlace: shortPlace(job.address),
+    note: job.note,
+    homeSize: job.homeSize,
+    homeLabel: homeLabel(job.homeSize),
+    homeHint: homeHint(job.homeSize),
+    guestTier: job.guestTier,
+    requestedGuestTier: job.requestedGuestTier,
+    guestCount: job.guestCount,
+    addOns: addOnView(job),
+    suggestedAddOns: job.suggestedAddOns,
+    hasPhotos: job.hasPhotos,
+    photos: job.photos.map((photo) => ({ name: photo.name, contentType: photo.contentType })),
+    quote: quoteView(job.quote, false),
+    bumpMessage: job.bumpMessage,
+    reviewRequired: job.review.required,
+    reviewMessages: job.review.required ? job.review.reasons.map(reviewReasonText) : [],
+    cancelPolicy: CANCEL_POLICY,
+    arrivalWindow: job.arrivalWindow,
+    whenLabel: job.whenLabel,
+    serviceDate: state.serviceDate,
+    serviceDateLabel: state.serviceDateLabel,
+    crew: crewView(state, job, false),
+    crewNote: job.crewNote,
+    updates: job.updates.map((update) => ({ at: update.at, label: update.label, text: update.text })),
+    dispatchPhone: state.dispatchPhone,
+  };
+}
+
+export function opsJob(state: DemoState, job: Job) {
+  return {
+    ...customerJob(state, job),
+    quote: quoteView(job.quote, true),
+    crew: crewView(state, job, true),
+    guestReviewNote: job.guestReviewNote,
+    review: job.review.required
+      ? { required: true, reasons: job.review.reasons, decision: job.review.decision }
+      : { required: false },
+    headsUp: job.headsUp,
+    pauseHazards: job.pauseHazards,
+    supplies: job.supplies,
+    routeNote: job.routeNote,
+  };
+}
+
+export function opsState(state: DemoState) {
+  const jobs = state.jobs.map((job) => opsJob(state, job));
+  return {
+    service: "Spiffy",
+    market: state.market,
+    serviceDate: state.serviceDate,
+    serviceDateLabel: state.serviceDateLabel,
+    dispatchPhone: state.dispatchPhone,
+    cancelPolicy: CANCEL_POLICY,
+    needsReview: state.jobs.filter((job) => jobStatus(job) === "needs_review").length,
+    roster: state.cleaners.map((cleaner) => {
+      const job = state.jobs.find((item) => item.crewIds.includes(cleaner.id));
+      return {
+        id: cleaner.id,
+        name: cleaner.name,
+        phone: cleaner.phone,
+        sunday: cleaner.sunday,
+        lead: job?.leadId === cleaner.id,
+        jobId: job?.id ?? null,
+        shortPlace: job ? shortPlace(job.address) : null,
+        pay: job
+          ? {
+              perCleaner: formatDollars(job.quote.perCleanerCents),
+              hourly: formatDollars(job.quote.hourlyCents),
+            }
+          : null,
+      };
+    }),
+    jobs,
+  };
+}
