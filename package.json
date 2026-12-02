@@ -14,7 +14,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "verify:ui": "node scripts/verify-customer-screens.mjs",
-    "verify:ops": "node scripts/verify-tracker-ops.mjs"
+    "verify:ops": "node scripts/verify-tracker-ops.mjs",
+    "verify:e2e": "node scripts/verify-e2e.mjs"
   },
   "dependencies": {
     "express": "^4.21.2"
