@@ -65,7 +65,6 @@ export function OpsBoard({ go }: OpsBoardProps) {
           }}
         >
           <Wordmark />
-          <span className="wm-quiet">Operations</span>
         </a>
         <span className="nav-r">
           <button className="nav-quiet" type="button" disabled={busy} onClick={() => void apply("/api/demo/reset", {})}>

@@ -1,10 +1,13 @@
 import { AnimatePresence, motion } from "motion/react";
+import { GraduationCap, Sparkle, ThumbsUp } from "@phosphor-icons/react";
 import { useState, type ReactNode } from "react";
 import { checkAddress, confirmLine } from "../../../domain/address.ts";
 import { dateLabel, serviceDateChoices } from "../../../domain/dates.ts";
 import { ADD_ON_IDS, GUEST_TIERS, HOME_SIZES, homeHint, homeLabel, type AddOnId } from "../../../domain/types.ts";
+import { Select } from "../Select.tsx";
 import { crisp, press, reveal } from "../craft.tsx";
 import { postInquiry } from "./api.ts";
+import { SiteFooter } from "./Footer.tsx";
 import { CheckIcon, ChevronIcon, UpIcon } from "./icons.tsx";
 import {
   APARTMENT_DEMO_LABEL,
@@ -69,11 +72,45 @@ export function InquiryScreen({ go }: InquiryScreenProps) {
   }
 
   return (
+    <>
     <main className="stage fadein">
-      <h1 className="hero">
-        <span>Last night was fun.</span>
-        Let us handle this morning.
-      </h1>
+      <div className="hero-split">
+        <div className="hero-left">
+          <h1 className="hero">
+            <span>WE CLEAN.</span>
+            YOU DON'T LIFT A FINGER.
+          </h1>
+          <p className="hero-sub">Party tonight. Spiffy tomorrow. We're the college cleanup service that handles the aftermath so you don't have to.</p>
+        </div>
+        <div className="hero-right">
+          <div className="mascot-frame">
+            <img src="/mascot.png" alt="Spiffy mascot" />
+          </div>
+        </div>
+      </div>
+      <section className="features">
+        <div className="feat">
+          <div className="feat-icon">
+            <GraduationCap size={30} weight="fill" aria-hidden="true" />
+          </div>
+          <h3 className="feat-title">campus trusted</h3>
+          <p className="feat-sub">always reliable</p>
+        </div>
+        <div className="feat">
+          <div className="feat-icon">
+            <Sparkle size={30} weight="fill" aria-hidden="true" />
+          </div>
+          <h3 className="feat-title">truly spotless</h3>
+          <p className="feat-sub">we don't miss a thing</p>
+        </div>
+        <div className="feat">
+          <div className="feat-icon">
+            <ThumbsUp size={30} weight="fill" aria-hidden="true" />
+          </div>
+          <h3 className="feat-title">no stress</h3>
+          <p className="feat-sub">focus on the party</p>
+        </div>
+      </section>
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -190,40 +227,27 @@ export function InquiryScreen({ go }: InquiryScreenProps) {
             <label className="l" htmlFor="service-date">
               Service date
             </label>
-            <select
+            <Select
               id="service-date"
-              className="pick"
               value={draft.serviceDate}
-              onChange={(event) => commit({ ...draft, serviceDate: event.target.value })}
-            >
-              {dates.map((iso) => (
-                <option key={iso} value={iso}>
-                  {dateLabel(iso)}
-                </option>
-              ))}
-            </select>
+              options={dates.map((iso) => ({ value: iso, label: dateLabel(iso) }))}
+              onChange={(serviceDate) => commit({ ...draft, serviceDate })}
+            />
           </div>
           <div className="row">
             <label className="l" htmlFor="arrival">
               Arrival
             </label>
-            <select
+            <Select
               id="arrival"
-              className="pick"
               value={draft.arrivalId ?? ""}
-              onChange={(event) => {
-                const value = event.target.value;
+              options={ARRIVALS.map((arrival) => ({ value: arrival.id, label: arrival.label }))}
+              onChange={(value) => {
                 const arrivalId = ARRIVALS.find((item) => item.id === value)?.id ?? null;
                 commit({ ...draft, arrivalId });
               }}
-            >
-              <option value="">Choose a window</option>
-              {ARRIVALS.map((arrival) => (
-                <option key={arrival.id} value={arrival.id}>
-                  {arrival.label}
-                </option>
-              ))}
-            </select>
+              placeholder="Choose a window"
+            />
           </div>
         </div>
         <div className={trayOpen ? "tray open" : "tray"}>
@@ -264,6 +288,8 @@ export function InquiryScreen({ go }: InquiryScreenProps) {
         </p>
       ) : null}
     </main>
+    <SiteFooter />
+    </>
   );
 }
 

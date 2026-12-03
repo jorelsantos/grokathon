@@ -19,12 +19,7 @@ export const reveal = {
 };
 
 export function Wordmark() {
-  return (
-    <>
-      <span className="wm-name">Spiffy</span>
-      <sup className="wm-a2">A2</sup>
-    </>
-  );
+  return <img src="/logo.png" alt="Spiffy" />;
 }
 
 export function centsFromPrice(text: string): number {

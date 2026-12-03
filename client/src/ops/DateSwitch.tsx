@@ -1,3 +1,4 @@
+import { Select } from "../Select.tsx";
 import type { ServiceDay } from "./model.ts";
 
 type DateSwitchProps = {
@@ -13,18 +14,12 @@ export function DateSwitch({ dates, selected, onChoose }: DateSwitchProps) {
       <label className="l" htmlFor="ops-date">
         Service date
       </label>
-      <select
+      <Select
         id="ops-date"
-        className="pick"
         value={selected}
-        onChange={(event) => onChoose(event.target.value)}
-      >
-        {dates.map((day) => (
-          <option key={day.date} value={day.date}>
-            {day.label}
-          </option>
-        ))}
-      </select>
+        options={dates.map((day) => ({ value: day.date, label: day.label }))}
+        onChange={onChoose}
+      />
     </div>
   );
 }
