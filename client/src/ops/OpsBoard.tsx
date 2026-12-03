@@ -55,17 +55,20 @@ export function OpsBoard({ go }: OpsBoardProps) {
   return (
     <>
       <header className="nav">
-        <a
-          className="wm"
-          href="/"
-          onClick={(event) => {
-            if (modifiedClick(event)) return;
-            event.preventDefault();
-            go("/");
-          }}
-        >
-          <Wordmark />
-        </a>
+        <div className="brand">
+          <a
+            className="wm"
+            href="/"
+            onClick={(event) => {
+              if (modifiedClick(event)) return;
+              event.preventDefault();
+              go("/");
+            }}
+          >
+            <Wordmark />
+          </a>
+          <span className="ops-mark">Operations</span>
+        </div>
         <span className="nav-r">
           <button className="nav-quiet" type="button" disabled={busy} onClick={() => void apply("/api/demo/reset", {})}>
             Reset demo
@@ -157,14 +160,13 @@ function JobCard({
 
   return (
     <article className="job-item">
-      <h2>{job.street}</h2>
-      <p className="job-meta">
-        {job.homeLabel} · {job.guestLabel} guests · ${job.total}
-      </p>
-      <p className="aside-line">{automationLine(job.automation)}</p>
-      {checked ? <p className="micro">{checked}</p> : null}
-      {job.guestReviewNote ? <p className="micro flag">Note mismatch</p> : null}
-      {why ? <p className="aside-line">{why}</p> : null}
+      <header className="job-id">
+        <h2>{job.street}</h2>
+        <p className="job-meta">
+          {job.homeLabel} · {job.guestLabel} guests · ${job.total}
+        </p>
+      </header>
+      {job.guestReviewNote ? <p className="mismatch">Note mismatch</p> : null}
       {showActs ? (
         <div className="acts">
           {actions.approve ? (
@@ -196,29 +198,36 @@ function JobCard({
           ) : null}
         </div>
       ) : null}
-      {shift && job.routeNote.length > 0 ? (
-        <ol className="route">
-          {job.routeNote.map((line) => (
-            <li key={line}>{line}</li>
-          ))}
-        </ol>
-      ) : null}
-      {job.crewNote ? <p className="aside-line">{job.crewNote}</p> : null}
-      {extra.map((line) => (
-        <p className="aside-line" key={line}>
-          {line}
-        </p>
-      ))}
-      {pay && job.pay.crewPay ? (
-        <p className="aside-line pay-strong nums">
-          <PriceFlow cents={centsFromPrice(job.pay.crewPay)} /> crew · <PriceFlow cents={centsFromPrice(job.pay.perCleaner)} /> each
-        </p>
-      ) : (
-        <p className="aside-line nums">
-          ${job.pay.perCleaner} each · ${job.pay.hourly}/hr
-        </p>
-      )}
-      {job.supplies.length > 0 ? <p className="aside-line">Supplies: {job.supplies.join(", ")}.</p> : null}
+      <div className="job-notes">
+        <p className="aside-line">{automationLine(job.automation)}</p>
+        {checked ? <p className="micro">{checked}</p> : null}
+        {why ? <p className="aside-line">{why}</p> : null}
+        {shift && job.routeNote.length > 0 ? (
+          <ol className="route">
+            {job.routeNote.map((line) => (
+              <li key={line}>{line}</li>
+            ))}
+          </ol>
+        ) : null}
+        {job.crewNote ? <p className="aside-line">{job.crewNote}</p> : null}
+        {extra.map((line) => (
+          <p className="aside-line" key={line}>
+            {line}
+          </p>
+        ))}
+      </div>
+      <div className="job-kit">
+        {pay && job.pay.crewPay ? (
+          <p className="aside-line pay-strong nums">
+            <PriceFlow cents={centsFromPrice(job.pay.crewPay)} /> crew · <PriceFlow cents={centsFromPrice(job.pay.perCleaner)} /> each
+          </p>
+        ) : (
+          <p className="aside-line nums">
+            ${job.pay.perCleaner} each · ${job.pay.hourly}/hr
+          </p>
+        )}
+        {job.supplies.length > 0 ? <p className="aside-line">Supplies: {job.supplies.join(", ")}.</p> : null}
+      </div>
       <a
         className="textlink blocklink"
         href={`/track/${encodeURIComponent(job.id)}`}
@@ -251,8 +260,8 @@ function RosterLine({ person, flash }: { person: RosterRow; flash: boolean }) {
     <div className={flash ? "roster-row flash" : "roster-row"}>
       <span className="nm">{person.name}</span>
       <span className={statusClass(person.sunday)}>{sundayLabel(person.sunday)}</span>
-      <span className={assigned ? undefined : "faint"}>{person.shortPlace ?? "—"}</span>
-      <span className={assigned ? "nums" : "faint nums"}>
+      <span className={assigned ? "roster-place" : "faint"}>{person.shortPlace ?? "—"}</span>
+      <span className={assigned ? "roster-pay nums" : "faint nums"}>
         {person.pay ? (
           <>
             ${person.pay.perCleaner}
