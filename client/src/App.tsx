@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Wordmark } from "./craft.tsx";
+import { SiteFooter } from "./customer/Footer.tsx";
 import { InquiryScreen } from "./customer/InquiryScreen.tsx";
 import { QuoteScreen } from "./customer/QuoteScreen.tsx";
 import { TrackScreen } from "./customer/TrackScreen.tsx";
@@ -70,6 +71,7 @@ export function App() {
       {route.name === "quote" ? <QuoteScreen jobId={route.jobId} go={go} /> : null}
       {route.name === "track" ? <TrackScreen jobId={route.jobId} go={go} /> : null}
       {route.name === "ops" ? <OpsBoard go={go} /> : null}
+      {route.name === "ops" ? null : <SiteFooter />}
     </>
   );
 }

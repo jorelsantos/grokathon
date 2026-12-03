@@ -146,7 +146,8 @@ try {
   await page.getByRole("textbox", { name: "Address" }).fill("500 Packard St, Ann Arbor");
   await page.getByRole("button", { name: "Apartment", exact: true }).click();
   await page.getByRole("button", { name: "Under 25", exact: true }).click();
-  await page.getByRole("combobox", { name: "Arrival" }).selectOption({ label: "11:00–11:30 AM" });
+  await page.getByRole("combobox", { name: "Arrival" }).click();
+  await page.getByRole("option", { name: "11:00–11:30 AM", exact: true }).click();
   await page.getByRole("checkbox", { name: /Confirm service address: 500 Packard St, Ann Arbor, MI/ }).click();
   await page.getByRole("button", { name: "Get instant quote" }).click();
   await page.getByLabel("$169 flat price").waitFor();

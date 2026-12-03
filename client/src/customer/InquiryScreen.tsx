@@ -1,5 +1,4 @@
 import { AnimatePresence, motion } from "motion/react";
-import { GraduationCap, Sparkle, ThumbsUp } from "@phosphor-icons/react";
 import { useState, type ReactNode } from "react";
 import { checkAddress, confirmLine } from "../../../domain/address.ts";
 import { dateLabel, serviceDateChoices } from "../../../domain/dates.ts";
@@ -7,7 +6,6 @@ import { ADD_ON_IDS, GUEST_TIERS, HOME_SIZES, homeHint, homeLabel, type AddOnId 
 import { Select } from "../Select.tsx";
 import { crisp, press, reveal } from "../craft.tsx";
 import { postInquiry } from "./api.ts";
-import { SiteFooter } from "./Footer.tsx";
 import { CheckIcon, ChevronIcon, UpIcon } from "./icons.tsx";
 import {
   APARTMENT_DEMO_LABEL,
@@ -72,7 +70,6 @@ export function InquiryScreen({ go }: InquiryScreenProps) {
   }
 
   return (
-    <>
     <main className="stage fadein">
       <div className="hero-split">
         <div className="hero-left">
@@ -84,31 +81,22 @@ export function InquiryScreen({ go }: InquiryScreenProps) {
         </div>
         <div className="hero-right">
           <div className="mascot-frame">
-            <img src="/mascot.png" alt="Spiffy mascot" />
+            <img src="/mascot.png" alt="" />
           </div>
         </div>
       </div>
-      <section className="features">
-        <div className="feat">
-          <div className="feat-icon">
-            <GraduationCap size={30} weight="fill" aria-hidden="true" />
-          </div>
-          <h3 className="feat-title">campus trusted</h3>
-          <p className="feat-sub">always reliable</p>
+      <section className="trust" aria-label="Why Spiffy">
+        <div className="trust-item">
+          <TrustMark kind="campus" />
+          <span>Ann Arbor campus trusted</span>
         </div>
-        <div className="feat">
-          <div className="feat-icon">
-            <Sparkle size={30} weight="fill" aria-hidden="true" />
-          </div>
-          <h3 className="feat-title">truly spotless</h3>
-          <p className="feat-sub">we don't miss a thing</p>
+        <div className="trust-item">
+          <TrustMark kind="rate" />
+          <span>Flat-rate transparent quotes</span>
         </div>
-        <div className="feat">
-          <div className="feat-icon">
-            <ThumbsUp size={30} weight="fill" aria-hidden="true" />
-          </div>
-          <h3 className="feat-title">no stress</h3>
-          <p className="feat-sub">focus on the party</p>
+        <div className="trust-item">
+          <TrustMark kind="crew" />
+          <span>Next-morning crews ready</span>
         </div>
       </section>
       <form
@@ -224,22 +212,24 @@ export function InquiryScreen({ go }: InquiryScreenProps) {
           </AnimatePresence>
           {!address.ready && draft.address.trim() ? <p className="field-hint">{address.hint}</p> : null}
           <div className="row">
-            <label className="l" htmlFor="service-date">
+            <label className="l" id="service-date-label" htmlFor="service-date">
               Service date
             </label>
             <Select
               id="service-date"
+              labelledBy="service-date-label"
               value={draft.serviceDate}
               options={dates.map((iso) => ({ value: iso, label: dateLabel(iso) }))}
               onChange={(serviceDate) => commit({ ...draft, serviceDate })}
             />
           </div>
           <div className="row">
-            <label className="l" htmlFor="arrival">
+            <label className="l" id="arrival-label" htmlFor="arrival">
               Arrival
             </label>
             <Select
               id="arrival"
+              labelledBy="arrival-label"
               value={draft.arrivalId ?? ""}
               options={ARRIVALS.map((arrival) => ({ value: arrival.id, label: arrival.label }))}
               onChange={(value) => {
@@ -288,9 +278,40 @@ export function InquiryScreen({ go }: InquiryScreenProps) {
         </p>
       ) : null}
     </main>
-    <SiteFooter />
-    </>
   );
+}
+
+function TrustMark({ kind }: { kind: "campus" | "rate" | "crew" }) {
+  switch (kind) {
+    case "campus":
+      return (
+        <svg className="trust-icon" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M2 7.2 8 4.2l6 3-6 3-6-3Z" />
+          <path d="M4.5 8.4v2.3c0 .6 1.6 1.8 3.5 1.8s3.5-1.2 3.5-1.8V8.4" />
+          <path d="M14 7.4V11" />
+        </svg>
+      );
+    case "rate":
+      return (
+        <svg className="trust-icon" viewBox="0 0 16 16" aria-hidden="true">
+          <rect x="3" y="2.2" width="10" height="11.6" rx="1.4" />
+          <path d="M5.5 6h5M5.5 8.5h5M5.5 11h3" />
+        </svg>
+      );
+    case "crew":
+      return (
+        <svg className="trust-icon" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M3 11.2h10" />
+          <path d="M8 9.2V3.2" />
+          <path d="M8 3.6 5.2 6.2M8 3.6l2.8 2.6" />
+          <path d="M4.2 8.2a3.8 3.8 0 0 1 7.6 0" />
+        </svg>
+      );
+    default: {
+      const unreachable: never = kind;
+      return unreachable;
+    }
+  }
 }
 
 function AddOnChoice({ id, on, mentioned, onToggle }: { id: AddOnId; on: boolean; mentioned: boolean; onToggle: () => void }) {

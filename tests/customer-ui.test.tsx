@@ -61,7 +61,9 @@ function textbox(name: RegExp | string): HTMLInputElement | HTMLTextAreaElement 
 describe("customer screens", () => {
   it("asks for the missing note before it calls the API", () => {
     render(<App />);
-    expect(screen.getByRole("link", { name: /Spiffy/ }).textContent).toContain("A2");
+    const brand = screen.getByRole("link", { name: "Spiffy" });
+    expect(brand.querySelector("img")?.getAttribute("src")).toBe("/logo.png");
+    expect(brand.textContent ?? "").not.toContain("A2");
     fireEvent.click(screen.getByRole("button", { name: "Get instant quote" }));
     expect(screen.getByRole("alert").textContent).toBe("Describe the place and the party.");
     expect(calls.some((url) => url.includes("/api/"))).toBe(false);
@@ -74,11 +76,16 @@ describe("customer screens", () => {
     expect(textbox("Address").value).toBe("814 Hill St");
     expect(screen.getByRole("button", { name: "Large / Frat" }).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("button", { name: guestLabel("60+") }).getAttribute("aria-pressed")).toBe("true");
-    expect((screen.getByRole("combobox", { name: "Arrival" }) as HTMLSelectElement).value).toBe("10");
+    const arrival = screen.getByRole("combobox", { name: "Arrival" });
+    expect(arrival.textContent).toContain("10:00–10:30 AM");
+    fireEvent.click(arrival);
     expect(screen.getByRole("option", { name: "1:00–1:30 PM" })).toBeTruthy();
-    const serviceDate = screen.getByRole("combobox", { name: "Service date" }) as HTMLSelectElement;
-    expect(serviceDate.value).toBe("2026-12-06");
-    expect(serviceDate.options).toHaveLength(14);
+    fireEvent.keyDown(arrival, { key: "Escape" });
+    const serviceDate = screen.getByRole("combobox", { name: "Service date" });
+    expect(serviceDate.textContent).toContain("Sunday, Dec 6");
+    fireEvent.click(serviceDate);
+    expect(screen.getAllByRole("option")).toHaveLength(14);
+    fireEvent.keyDown(serviceDate, { key: "Escape" });
     expect(
       screen.getByRole("checkbox", { name: "Confirm service address: 814 Hill St, Ann Arbor, MI" }).getAttribute("aria-checked"),
     ).toBe("true");
@@ -136,7 +143,8 @@ describe("customer screens", () => {
     fireEvent.change(textbox("Address"), { target: { value: "500 Packard St, Ann Arbor" } });
     fireEvent.click(screen.getByRole("button", { name: "Apartment" }));
     fireEvent.click(screen.getByRole("button", { name: "Under 25" }));
-    fireEvent.change(screen.getByRole("combobox", { name: "Arrival" }), { target: { value: "11" } });
+    fireEvent.click(screen.getByRole("combobox", { name: "Arrival" }));
+    fireEvent.click(screen.getByRole("option", { name: "11:00–11:30 AM" }));
     fireEvent.click(screen.getByRole("checkbox", { name: /Confirm service address: 500 Packard St, Ann Arbor, MI/ }));
     expect(document.querySelector("input[type=file]")).toBeNull();
 
@@ -175,9 +183,10 @@ describe("customer screens", () => {
     expect(await screen.findByRole("heading", { name: /Needs review/ })).toBeTruthy();
     expect(window.location.pathname).toBe("/ops");
     expect(screen.queryByRole("link", { name: "Crew" })).toBeNull();
-    const dates = (await screen.findByRole("combobox", { name: "Service date" })) as HTMLSelectElement;
-    expect(dates.value).toBe("2026-12-06");
-    expect(dates.options).toHaveLength(14);
+    const dates = await screen.findByRole("combobox", { name: "Service date" });
+    expect(dates.textContent).toContain("Sunday, Dec 6");
+    fireEvent.click(dates);
+    expect(screen.getAllByRole("option")).toHaveLength(14);
   });
 
   it("keeps the Sunday roster on the ops board", async () => {
@@ -201,7 +210,8 @@ describe("customer screens", () => {
     expect(screen.getByText("Note says about 90 guests, not 25–60.")).toBeTruthy();
     expect(screen.getByText("Note mismatch")).toBeTruthy();
     expect(document.querySelector(".dot")).toBeNull();
-    expect(screen.getByRole("link", { name: /Spiffy/ }).textContent).toContain("A2");
+    expect(screen.getByRole("img", { name: "Spiffy" }).getAttribute("src")).toBe("/logo.png");
+    expect(screen.getByText("Operations")).toBeTruthy();
     expect(screen.getByText("Broken glass by patio")).toBeTruthy();
     expect(screen.getByText("$129.60 each · $28.80/hr")).toBeTruthy();
     expect(roster("John")).toContain("Assigned");

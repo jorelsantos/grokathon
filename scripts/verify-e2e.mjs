@@ -178,8 +178,22 @@ function upcomingLabels() {
   return Array.from({ length: 14 }, (_, index) => dateLabel(addIsoDays(start, index)));
 }
 
+async function pickOption(page, name, label) {
+  const combobox = page.getByRole("combobox", { name });
+  await combobox.click();
+  await page.getByRole("option", { name: label, exact: true }).click();
+}
+
+async function optionLabels(page, name) {
+  const combobox = page.getByRole("combobox", { name });
+  await combobox.click();
+  const labels = await page.getByRole("option").allTextContents();
+  await combobox.press("Escape");
+  return labels;
+}
+
 async function chooseServiceDate(page, label) {
-  await page.getByRole("combobox", { name: "Service date" }).selectOption({ label });
+  await pickOption(page, "Service date", label);
 }
 
 async function readJson(response) {
@@ -347,8 +361,8 @@ async function walkFourSteps(page, viewport, dispatchBody) {
   if (!page.url().endsWith("/ops")) fail(`Crew bookmark stayed on ${page.url()}.`);
   const packard = page.locator("article.job-item", { hasText: "42 Packard St" });
   await packard.waitFor();
-  const dateCount = await page.getByRole("combobox", { name: "Service date" }).locator("option").count();
-  if (dateCount !== 14) fail(`Ops listed ${dateCount} service dates.`);
+  const dateLabels = await optionLabels(page, "Service date");
+  if (dateLabels.length !== 14) fail(`Ops listed ${dateLabels.length} service dates.`);
   const labels = upcomingLabels();
   await chooseServiceDate(page, labels[labels.length - 1]);
   await chooseServiceDate(page, "Sunday, Dec 6");
@@ -386,7 +400,7 @@ async function freshInquiry(page) {
   await page.goto(`${base}/`, { waitUntil: "domcontentloaded" });
   await page.evaluate(() => sessionStorage.clear());
   await page.reload({ waitUntil: "domcontentloaded" });
-  await page.getByRole("heading", { name: /Let us handle this morning/ }).waitFor();
+  await page.getByRole("heading", { name: /WE CLEAN/ }).waitFor();
 }
 
 async function runViewport(page, viewport, dispatchBody) {
@@ -438,12 +452,12 @@ async function runViewport(page, viewport, dispatchBody) {
   }
   const dishes = await page.getByRole("button", { name: /Dishes & kitchen reset/ }).getAttribute("aria-pressed");
   if (dishes !== "true") fail("Dishes was not selected.");
-  const arrival = await page.getByRole("combobox", { name: "Arrival" }).inputValue();
-  if (arrival !== "10") fail(`Arrival was ${arrival}.`);
-  const arrivalLabels = await page.getByRole("combobox", { name: "Arrival" }).locator("option").allTextContents();
+  const arrivalText = await page.getByRole("combobox", { name: "Arrival" }).innerText();
+  if (!arrivalText.includes("10:00–10:30 AM")) fail(`Arrival was ${arrivalText}.`);
+  const arrivalLabels = await optionLabels(page, "Arrival");
   if (!arrivalLabels.includes("1:00–1:30 PM")) fail(`Arrival options were ${arrivalLabels.join(", ")}.`);
-  const inquiryDates = await page.getByRole("combobox", { name: "Service date" }).locator("option").count();
-  if (inquiryDates !== 14) fail(`Inquiry listed ${inquiryDates} service dates.`);
+  const inquiryDates = await optionLabels(page, "Service date");
+  if (inquiryDates.length !== 14) fail(`Inquiry listed ${inquiryDates.length} service dates.`);
   const confirmed = await page
     .getByRole("checkbox", { name: "Confirm service address: 814 Hill St, Ann Arbor, MI" })
     .getAttribute("aria-checked");
@@ -473,8 +487,8 @@ async function runViewport(page, viewport, dispatchBody) {
   await page.getByRole("button", { name: "Switch to 60+" }).click();
   await page.getByRole("button", { name: "Under 25", exact: true }).click();
   await page.getByRole("button", { name: "25–60", exact: true }).click();
-  await page.getByRole("combobox", { name: "Arrival" }).selectOption({ label: "9:00–9:30 AM" });
-  await page.getByRole("combobox", { name: "Arrival" }).selectOption({ label: "10:00–10:30 AM" });
+  await pickOption(page, "Arrival", "9:00–9:30 AM");
+  await pickOption(page, "Arrival", "10:00–10:30 AM");
   await page.getByRole("button", { name: /Dishes & kitchen reset/ }).click();
   await page.getByRole("button", { name: /Dishes & kitchen reset/ }).click();
   await page.getByRole("link", { name: "Ops" }).click();
@@ -495,7 +509,7 @@ async function runViewport(page, viewport, dispatchBody) {
   if (!down.includes(648)) fail(`The total did not return to $648: ${[...new Set(down)].join(", ")}.`);
   const quoteUrl = page.url();
   await page.getByRole("button", { name: "Edit details" }).click();
-  await page.getByRole("heading", { name: /Let us handle this morning/ }).waitFor();
+  await page.getByRole("heading", { name: /WE CLEAN/ }).waitFor();
   await page.goto(quoteUrl, { waitUntil: "domcontentloaded" });
   await page.getByLabel("$648 flat price").waitFor();
   await page.getByRole("button", { name: "Continue" }).click();
@@ -561,7 +575,7 @@ async function runViewport(page, viewport, dispatchBody) {
   await page.getByRole("textbox", { name: "Address" }).fill("42 Packard St, Ann Arbor");
   await page.getByRole("button", { name: "Apartment", exact: true }).click();
   await page.getByRole("button", { name: "Under 25", exact: true }).click();
-  await page.getByRole("combobox", { name: "Arrival" }).selectOption({ label: "11:00–11:30 AM" });
+  await pickOption(page, "Arrival", "11:00–11:30 AM");
   await page.getByRole("checkbox", { name: /Confirm service address: 42 Packard St, Ann Arbor, MI/ }).click();
   await page.getByRole("button", { name: "Get instant quote" }).click();
   await page.getByLabel("$169 flat price").waitFor();
@@ -618,7 +632,7 @@ async function runViewport(page, viewport, dispatchBody) {
   await page.getByRole("heading", { name: "This demo was reset. Start a new booking." }).waitFor();
   await assertFits(page, `${viewport.name} reset message`);
   await page.getByRole("link", { name: "Start a new booking" }).click();
-  await page.getByRole("heading", { name: /Let us handle this morning/ }).waitFor();
+  await page.getByRole("heading", { name: /WE CLEAN/ }).waitFor();
 }
 
 const dispatchBody = { current: null };

@@ -1,4 +1,30 @@
-import { EnvelopeSimple, InstagramLogo, TiktokLogo } from "@phosphor-icons/react";
+import { EnvelopeSimple } from "@phosphor-icons/react";
+import { useEffect, useId, useRef, useState } from "react";
+
+type FooterPanel = "about" | "jobs" | "contact";
+
+const MAIL = "mailto:hello@spiffycleanups.com";
+
+const PANELS: Record<FooterPanel, { title: string; paragraphs: readonly string[] }> = {
+  about: {
+    title: "About",
+    paragraphs: [
+      "Spiffy Cleanups is the morning-after crew for Ann Arbor parties. You book a flat-rate quote, pick an arrival window, and we leave the place ready for class.",
+      "One employed crew. Transparent prices. Next-morning windows.",
+    ],
+  },
+  jobs: {
+    title: "Jobs",
+    paragraphs: [
+      "Spiffy hires students for early-morning cleanup shifts around Ann Arbor. You walk a set route with the crew. We bring the supplies.",
+      "Write with your year and the mornings you can start.",
+    ],
+  },
+  contact: {
+    title: "Contact",
+    paragraphs: ["Email the crew. We reply the same school day."],
+  },
+};
 
 function BubbleCluster() {
   return (
@@ -14,6 +40,20 @@ function BubbleCluster() {
 }
 
 export function SiteFooter() {
+  const [panel, setPanel] = useState<FooterPanel | null>(null);
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const copy = panel ? PANELS[panel] : null;
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!panel || !dialog) return;
+    dialog.showModal();
+    return () => {
+      if (dialog.open) dialog.close();
+    };
+  }, [panel]);
+
   return (
     <footer className="site-footer">
       <div className="footer-wave-wrap" aria-hidden="true">
@@ -28,23 +68,41 @@ export function SiteFooter() {
       <div className="footer-body">
         <img src="/logo.png" alt="Spiffy" className="footer-logo" />
         <span className="footer-copy">© 2026 SPIFFY CLEANUPS, LLC</span>
-        <nav className="footer-links" aria-label="Footer navigation">
-          <a href="#" className="footer-link">ABOUT</a>
-          <a href="#" className="footer-link">JOBS</a>
-          <a href="#" className="footer-link">CONTACT</a>
+        <nav className="footer-links" aria-label="Footer">
+          <button className="footer-link" type="button" onClick={() => setPanel("about")}>
+            About
+          </button>
+          <button className="footer-link" type="button" onClick={() => setPanel("jobs")}>
+            Jobs
+          </button>
+          <button className="footer-link" type="button" onClick={() => setPanel("contact")}>
+            Contact
+          </button>
         </nav>
-        <div className="footer-social">
-          <a href="#" className="footer-icon" aria-label="TikTok">
-            <TiktokLogo size={20} weight="fill" aria-hidden="true" />
-          </a>
-          <a href="#" className="footer-icon" aria-label="Instagram">
-            <InstagramLogo size={20} aria-hidden="true" />
-          </a>
-          <a href="mailto:" className="footer-icon" aria-label="Email us">
-            <EnvelopeSimple size={20} weight="fill" aria-hidden="true" />
-          </a>
-        </div>
+        <a className="footer-icon" href={MAIL} aria-label="Email hello@spiffycleanups.com">
+          <EnvelopeSimple size={20} weight="fill" aria-hidden="true" />
+        </a>
       </div>
+      {copy ? (
+        <dialog
+          ref={dialogRef}
+          className="sheet"
+          aria-labelledby={titleId}
+          onClose={() => setPanel(null)}
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setPanel(null);
+          }}
+        >
+          <h2 id={titleId}>{copy.title}</h2>
+          {copy.paragraphs.map((paragraph) => (
+            <p key={paragraph}>{paragraph}</p>
+          ))}
+          <a href={MAIL}>hello@spiffycleanups.com</a>
+          <button className="btn primary sheet-close" type="button" onClick={() => setPanel(null)}>
+            Close
+          </button>
+        </dialog>
+      ) : null}
     </footer>
   );
 }
